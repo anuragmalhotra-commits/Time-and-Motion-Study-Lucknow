@@ -9,10 +9,18 @@ Features:
 import sys
 from pathlib import Path
 
-# Auto-inject virtual environment packages into sys.path
-for _extra in [r"C:\repnetvenv\Lib\site-packages", r"C:\repnet_pkgs"]:
-    if Path(_extra).exists() and _extra not in sys.path:
-        sys.path.insert(0, _extra)
+# Connect local Computer Vision library bridge if present (EXE / local mode)
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+try:
+    import cv_library
+    cv_library.configure_local_cv_paths(_HERE)
+except Exception:
+    # Cloud fallback: inject local venv/package directories if present
+    for _extra in [r"C:\repnetvenv\Lib\site-packages", r"C:\repnet_pkgs"]:
+        if Path(_extra).exists() and _extra not in sys.path:
+            sys.path.insert(0, _extra)
 
 import importlib
 import json

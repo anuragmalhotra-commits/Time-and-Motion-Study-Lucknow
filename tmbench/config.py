@@ -9,7 +9,11 @@ for _extra in [r"C:\repnetvenv\Lib\site-packages", r"C:\repnet_pkgs"]:
     if Path(_extra).exists() and _extra not in sys.path:
         sys.path.insert(0, _extra)
 
-APP_DIR = Path(__file__).resolve().parent.parent
+APP_DIR = (
+    Path(os.environ["INSIGHT_APP_DIR"]).resolve()
+    if os.environ.get("INSIGHT_APP_DIR")
+    else Path(__file__).resolve().parent.parent
+)
 
 
 def _path(env, default):
@@ -29,6 +33,7 @@ VALIDATION_DIR = RESULTS_DIR / "validation"
 
 # Model files (first existing candidate is used)
 HAND_MODEL_CANDIDATES = [MODELS_DIR / "hand_landmarker.task", LEGACY_PKGS_DIR / "hand_landmarker.task"]
+YOLO11_POSE_WEIGHTS_CANDIDATES = [MODELS_DIR / "yolo11n-pose.pt", APP_DIR / "yolo11n-pose.pt"]
 REPNET_TORCH_WEIGHTS_CANDIDATES = [MODELS_DIR / "repnet_pytorch_weights.pth",
                                    THIRD_PARTY_DIR / "RepNet-pytorch" / "checkpoints" / "pytorch_weights.pth"]
 REPNET_TORCH_CODE_DIR = THIRD_PARTY_DIR / "RepNet-pytorch"

@@ -12,15 +12,21 @@ videos/
 _uploads/
 third_party/
 mingit/
+_runtime/
+_exe_dist/
+_exe_build/
+*.exe
+*.spec
 *.mp4
 *.mov
 *.avi
 *.mkv
 *.m4v
 
-# Heavy model checkpoints (exclude large pretrained weights, allow 50KB adaptive calibrator)
+# Heavy model checkpoints (exclude large pretrained weights, allow lightweight calibrator & YOLO11-pose)
 models/*
 !models/adaptive_pytorch_calibrator.pt
+!models/yolo11n-pose.pt
 *.pth
 *.task
 *.tar

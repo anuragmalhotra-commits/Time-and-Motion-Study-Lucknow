@@ -1,5 +1,6 @@
 """Engine registry. Order here is the order shown in the app."""
 from .adaptive_learner import AdaptiveLearnerEngine
+from .yolo11_pose import YOLO11PoseEngine
 from .repnet_torch import RepNetTorchEngine
 from .hand_landmarks import HandLandmarkEngine
 from .optical_flow import OpticalFlowEngine
@@ -9,6 +10,7 @@ from .transrac_official import TransRACEngine
 
 ENGINES = {e.id: e for e in [
     AdaptiveLearnerEngine(),
+    YOLO11PoseEngine(),
     RepNetTorchEngine(),
     HandLandmarkEngine(),
     OpticalFlowEngine(),

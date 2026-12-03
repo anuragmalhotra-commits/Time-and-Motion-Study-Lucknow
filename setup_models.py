@@ -14,6 +14,8 @@ from pathlib import Path
 from tmbench import config
 
 DOWNLOADS = [
+    ("YOLOv11-Pose weights (~6 MB)", config.MODELS_DIR / "yolo11n-pose.pt",
+     "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11n-pose.pt"),
     ("MediaPipe hand model", config.MODELS_DIR / "hand_landmarker.task",
      "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task"),
     ("RepNet weights (PyTorch, ~100 MB)", config.MODELS_DIR / "repnet_pytorch_weights.pth",
