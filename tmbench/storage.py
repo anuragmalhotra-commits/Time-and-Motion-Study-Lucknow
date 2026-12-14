@@ -10,7 +10,6 @@ import numpy as np
 import pandas as pd
 
 from . import __version__, config
-from .naming import mask_aadhaar
 
 META_FIELDS = ["artisan_id", "visit", "motif", "condition", "observer", "observer_minutes", "notes"]
 
@@ -22,9 +21,8 @@ def _safe(text, fallback="NA"):
 
 def make_run_dir(meta, video_name):
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    safe_vstem = _safe(mask_aadhaar(Path(video_name).stem))[:20]
     name = "_".join([stamp, _safe(meta.get("artisan_id"), "UNLABELLED"), _safe(meta.get("visit")),
-                     _safe(meta.get("motif")), _safe(meta.get("condition")), safe_vstem])
+                     _safe(meta.get("motif")), _safe(meta.get("condition")), _safe(Path(video_name).stem)[:20]])
     d = config.RESULTS_DIR / "runs" / name
     n = 1
     while d.exists():
@@ -61,7 +59,7 @@ def master_row(meta, info, clip, outcome, settings, ratio, source):
     row = {"run_timestamp": time.strftime("%Y-%m-%d %H:%M:%S"), "app_version": __version__, "source": source}
     row.update({k: meta.get(k, "") for k in META_FIELDS})
     row.update({
-        "video_file": mask_aadhaar(Path(info.path).name), "video_fingerprint": info.fingerprint,
+        "video_file": Path(info.path).name, "video_fingerprint": info.fingerprint,
         "segment_start_sec": round(clip.start_sec, 2), "segment_end_sec": round(clip.end_sec, 2),
         "crop": clip.roi.as_text(), "variable_frame_rate": info.variable_frame_rate,
         "engine_id": outcome["engine_id"], "engine_label": outcome["label"],

@@ -305,7 +305,7 @@ def batch_analyze_folder(
     """Batch-analyses all videos in a folder cleanly via local CV engines."""
     configure_local_cv_paths()
     from tmbench import storage
-    from tmbench.naming import mask_aadhaar, parse_filename
+    from tmbench.naming import parse_filename
     from tmbench.video import list_videos, probe
 
     videos = list_videos(Path(folder_path))
@@ -325,7 +325,7 @@ def batch_analyze_folder(
     total = len(videos)
 
     for i, vp in enumerate(videos):
-        name = mask_aadhaar(Path(vp).name)
+        name = Path(vp).name
         if progress:
             progress(i / max(total, 1), f"[{i + 1}/{total}] Inspecting {name}...")
         try:
