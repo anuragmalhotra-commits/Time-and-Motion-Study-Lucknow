@@ -341,24 +341,38 @@ class InSightEngineApp(tk.Tk):
             cb.grid(row=idx // 2, column=idx % 2, sticky="w", padx=4, pady=3)
             self.engine_checks[eid] = cb
 
-        # Right panel: Preview + Results Table + Trajectory Chart
-        right_top = ttk.LabelFrame(right, text=" Video Frame & YOLOv11 Pose Preview ", padding=6)
-        right_top.pack(fill="x", padx=4, pady=4)
-        self.preview_lbl = ttk.Label(right_top, text="Select a video and click 'Preview Frame'", anchor="center")
-        self.preview_lbl.pack(fill="x", pady=4)
+        # Right panel: Compact Preview + Unified Best Stitch Summary + Results Table + Trajectory Chart
+        right_top = ttk.Frame(right)
+        right_top.pack(fill="x", padx=4, pady=3)
+        right_top.columnconfigure(0, weight=1)
+        right_top.columnconfigure(1, weight=1)
 
-        res_lf = ttk.LabelFrame(right, text=" Engine Results (Saved automatically to results/master_results.csv) ", padding=6)
-        res_lf.pack(fill="x", padx=4, pady=4)
+        prev_lf = ttk.LabelFrame(right_top, text=" Video Frame & YOLOv11 Pose Preview ", padding=4)
+        prev_lf.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
+        self.preview_lbl = ttk.Label(prev_lf, text="Select a video and click 'Preview Frame'", anchor="center")
+        self.preview_lbl.pack(fill="both", expand=True)
+
+        uni_lf = ttk.LabelFrame(right_top, text=" Unified Best Result (RL + Backprop Ensemble) ", padding=8)
+        uni_lf.grid(row=0, column=1, sticky="nsew", padx=(4, 0))
+        self.unified_count_var = tk.StringVar(value="-- stitches")
+        self.unified_sub_var = tk.StringVar(value="Run analysis to fuse YOLOv11, Optical Flow & Self-Discovered signals.")
+        self.unified_gates_var = tk.StringVar(value="")
+        ttk.Label(uni_lf, textvariable=self.unified_count_var, font=("Segoe UI", 18, "bold"), foreground=GREEN).pack(anchor="w", pady=(6, 4))
+        ttk.Label(uni_lf, textvariable=self.unified_sub_var, font=("Segoe UI", 9), wraplength=300).pack(anchor="w", pady=(0, 6))
+        ttk.Label(uni_lf, textvariable=self.unified_gates_var, font=("Consolas", 8), foreground="#555555", wraplength=300).pack(anchor="w")
+
+        res_lf = ttk.LabelFrame(right, text=" Engine Results (Saved automatically to results/master_results.csv) ", padding=4)
+        res_lf.pack(fill="x", padx=4, pady=3)
         cols = ("Engine", "Status", "Cycles", "Pace /min", "Active %", "Median Cycle", "Pauses", "Time (s)")
-        self.res_tree = ttk.Treeview(res_lf, columns=cols, show="headings", height=5)
-        widths = [210, 75, 65, 80, 75, 95, 65, 70]
+        self.res_tree = ttk.Treeview(res_lf, columns=cols, show="headings", height=3)
+        widths = [210, 60, 65, 78, 70, 90, 60, 65]
         for c, w in zip(cols, widths):
             self.res_tree.heading(c, text=c)
             self.res_tree.column(c, width=w, anchor="w" if c == "Engine" else "center")
         self.res_tree.pack(fill="x")
 
-        self.chart_lf = ttk.LabelFrame(right, text=" Cycle Trajectory Chart ", padding=6)
-        self.chart_lf.pack(fill="both", expand=True, padx=4, pady=4)
+        self.chart_lf = ttk.LabelFrame(right, text=" Cycle Trajectory Chart ", padding=4)
+        self.chart_lf.pack(fill="both", expand=True, padx=4, pady=3)
 
     # ---- TAB 2: BATCH PROCESSING ----
     def _init_tab_batch(self) -> None:
@@ -398,10 +412,31 @@ class InSightEngineApp(tk.Tk):
         ctrl = ttk.Frame(top)
         ctrl.pack(fill="x")
         ttk.Label(ctrl, text="Epochs:").pack(side="left")
-        self.epochs_var = tk.IntVar(value=120)
+        self.epochs_var = tk.IntVar(value=150)
         ttk.Spinbox(ctrl, from_=40, to=400, increment=20, textvariable=self.epochs_var, width=8).pack(side="left", padx=6)
-        ttk.Button(ctrl, text="🔥 Fine-Tune PyTorch Model", style="Accent.TButton", command=self._start_training).pack(side="left", padx=8)
+        ttk.Button(ctrl, text="🔥 RL Calibrate + Backprop Train", style="Accent.TButton", command=self._start_training).pack(side="left", padx=8)
         ttk.Button(ctrl, text="📂 Validate Manual Counts CSV...", command=self._start_validation_csv).pack(side="right")
+
+        # Quick 1-clip manual count entry directly inside GUI
+        add_lf = ttk.LabelFrame(self.tab_learn, text=" Add Single Manual Count & Re-Calibrate (No CSV Needed) ", padding=8)
+        add_lf.pack(fill="x", padx=10, pady=4)
+        self.man_video_var = tk.StringVar(value=self.video_combo_var.get())
+        self.man_start_var = tk.DoubleVar(value=0.0)
+        self.man_end_var = tk.DoubleVar(value=120.0)
+        self.man_count_var = tk.DoubleVar(value=27.0)
+
+        ar = ttk.Frame(add_lf)
+        ar.pack(fill="x")
+        ttk.Label(ar, text="Video:").pack(side="left")
+        self.man_video_combo = ttk.Combobox(ar, textvariable=self.man_video_var, values=list(self.video_combo["values"]), state="readonly", width=28)
+        self.man_video_combo.pack(side="left", padx=4)
+        ttk.Label(ar, text="Start (s):").pack(side="left", padx=(6, 0))
+        ttk.Entry(ar, textvariable=self.man_start_var, width=6).pack(side="left", padx=3)
+        ttk.Label(ar, text="End (s):").pack(side="left", padx=(6, 0))
+        ttk.Entry(ar, textvariable=self.man_end_var, width=6).pack(side="left", padx=3)
+        ttk.Label(ar, text="Complete Stitches:").pack(side="left", padx=(6, 0))
+        ttk.Entry(ar, textvariable=self.man_count_var, width=7).pack(side="left", padx=3)
+        ttk.Button(ar, text="➕ Save Manual Count & Train", command=self._add_manual_clip).pack(side="right", padx=4)
 
         val_lf = ttk.LabelFrame(self.tab_learn, text=" Verified Knowledge Base & Validation Summary ", padding=8)
         val_lf.pack(fill="both", expand=True, padx=10, pady=6)
@@ -468,6 +503,8 @@ class InSightEngineApp(tk.Tk):
         if vlist:
             self.video_combo.current(0)
             self._on_select_local_video()
+            if hasattr(self, "man_video_combo"):
+                self.man_video_combo.current(0)
 
     def _on_select_local_video(self) -> None:
         name = self.video_combo_var.get()
@@ -526,7 +563,7 @@ class InSightEngineApp(tk.Tk):
                 )
                 if rgb is not None:
                     img = Image.fromarray(rgb)
-                    img.thumbnail((520, 210))
+                    img.thumbnail((320, 155))
 
                     def apply():
                         self._preview_photo = ImageTk.PhotoImage(img)
@@ -591,6 +628,7 @@ class InSightEngineApp(tk.Tk):
         for row in self.res_tree.get_children():
             self.res_tree.delete(row)
 
+        best_out = None
         for o in res["outcomes"]:
             if o.get("ok"):
                 s = o["summary"]
@@ -598,10 +636,28 @@ class InSightEngineApp(tk.Tk):
                     o["label"], "OK", s["movement_cycles"], s["active_pace_per_min"],
                     f"{s['active_pct']}%", s["median_cycle_sec"], s["n_pauses"], round(o["seconds"], 1),
                 ))
+                if o["engine_id"] == "adaptive_learner" or best_out is None:
+                    best_out = o
             else:
                 self.res_tree.insert("", "end", values=(
                     o["label"], "ERROR", "-", "-", "-", "-", "-", round(o["seconds"], 1),
                 ))
+
+        if best_out and best_out.get("ok"):
+            bs = best_out["summary"]
+            det = best_out["result"].details
+            self.unified_count_var.set(f"{bs['movement_cycles']} complete stitches")
+            self.unified_sub_var.set(
+                f"Active Pace: {bs['active_pace_per_min']} /min  |  Active: {bs['active_pct']}%  |  Pauses: {bs['n_pauses']}"
+            )
+            gates = det.get("gate_weights", {})
+            if gates:
+                gtxt = "Fusion Weights: " + " | ".join(f"{k}: {int(round(v*100))}%" for k, v in gates.items())
+                if "est_movements_per_stitch" in det:
+                    gtxt += f"  (Ratio: {det['est_movements_per_stitch']}x)"
+                self.unified_gates_var.set(gtxt)
+            else:
+                self.unified_gates_var.set(f"Source: {best_out['label']}")
 
         self._render_chart(res["outcomes"])
         self._set_status(1.0, f"Analysis complete -> Saved to {res.get('run_dir')}")
@@ -617,7 +673,7 @@ class InSightEngineApp(tk.Tk):
         from matplotlib.figure import Figure
         import numpy as np
 
-        fig = Figure(figsize=(6.4, 2.5), dpi=95)
+        fig = Figure(figsize=(6.2, 2.2), dpi=92)
         ax = fig.add_subplot(111)
         plotted = False
         for o in outcomes:
@@ -699,7 +755,7 @@ class InSightEngineApp(tk.Tk):
     def _start_training(self) -> None:
         if self._busy:
             return
-        epochs = int(self.epochs_var.get() or 120)
+        epochs = int(self.epochs_var.get() or 150)
         self._busy = True
 
         def worker():
@@ -708,10 +764,53 @@ class InSightEngineApp(tk.Tk):
                 def done():
                     self._refresh_learning_panel()
                     if res.get("ok"):
-                        messagebox.showinfo("Training Complete", f"MAE: {res['mae']} | Norm. Error: {res['nmae_pct']}% across {res['n_samples']} clips.")
+                        messagebox.showinfo(
+                            "RL + Backpropagation Complete",
+                            f"MAE: {res['mae']} | Norm. Error: {res['nmae_pct']}% across {res['n_samples']} clips.\n"
+                            f"RL Scale: {res.get('rl_scale')} | RL Weights: {res.get('rl_weights')}",
+                        )
                     else:
                         messagebox.showwarning("Training Notice", str(res.get("error")))
                 self.after(0, done)
+            finally:
+                self._busy = False
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _add_manual_clip(self) -> None:
+        if self._busy:
+            return
+        vname = self.man_video_var.get()
+        vpath = next((Path(p) for p in cv_library.list_local_videos() if Path(p).name == vname), self.current_video)
+        if not vpath or not Path(vpath).exists():
+            messagebox.showwarning("No Video", "Please select a valid video file.")
+            return
+        st_s = float(self.man_start_var.get() or 0.0)
+        en_s = float(self.man_end_var.get() or 120.0)
+        cnt = float(self.man_count_var.get() or 0.0)
+        if cnt <= 0:
+            messagebox.showwarning("Invalid Count", "Complete stitches must be greater than 0.")
+            return
+
+        epochs = int(self.epochs_var.get() or 150)
+        self._busy = True
+
+        def worker():
+            try:
+                res = cv_library.add_manual_clip_and_train(
+                    vpath, st_s, en_s, cnt, epochs=epochs, progress=self._set_status
+                )
+                def done():
+                    self._refresh_learning_panel()
+                    messagebox.showinfo(
+                        "Added & Re-Calibrated (RL + Backprop)",
+                        f"Saved {Path(vpath).name} ({st_s:.0f}s-{en_s:.0f}s) = {cnt} stitches.\n"
+                        f"New Model MAE: {res.get('mae')} | Error: {res.get('nmae_pct')}%\n"
+                        f"Extracted -> Flow: {res['features_added']['of_raw']} | YOLOv11: {res['features_added']['yolo_raw']} | Self-Discovered: {res['features_added']['auto']}",
+                    )
+                self.after(0, done)
+            except Exception as exc:
+                self.after(0, lambda: messagebox.showerror("Calibration Error", str(exc)))
             finally:
                 self._busy = False
 

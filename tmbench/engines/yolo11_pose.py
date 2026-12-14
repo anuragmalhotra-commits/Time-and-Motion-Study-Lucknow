@@ -40,8 +40,8 @@ class YOLO11PoseEngine(Engine):
     fit = "pad"
     settings = [
         Setting("hand", "Wrist to track", "choice", "auto", "auto = wrist with stronger sustained movement.", options=["auto", "Left", "Right"]),
-        Setting("min_cycle_sec", "Shortest cycle to count (s)", "float", 0.35, "Minimum duration between stitch cycle peaks.", 0.1, 2.0, 0.05),
-        Setting("prominence", "Peak prominence (robust z)", "float", 0.55, "Higher values filter smaller micro-jitters.", 0.1, 3.0, 0.05),
+        Setting("min_cycle_sec", "Shortest cycle to count (s)", "float", 0.45, "Minimum duration between stitch cycle peaks.", 0.1, 2.0, 0.05),
+        Setting("prominence", "Peak prominence (robust z)", "float", 0.70, "Higher values filter smaller micro-jitters.", 0.1, 3.0, 0.05),
         Setting("conf_thresh", "YOLO keypoint confidence", "float", 0.25, "Minimum wrist keypoint detection confidence.", 0.05, 0.9, 0.05),
         Setting("max_gap_sec", "Bridge occlusion gaps up to (s)", "float", 0.8, "Interpolate brief moments when hoop hides wrist.", 0.0, 3.0, 0.2),
         Setting("activity_rel", "Pause velocity threshold", "float", 0.12, "Frames moving slower than this fraction of 85th percentile speed count as pauses.", 0.02, 0.5, 0.02),
@@ -159,9 +159,18 @@ class YOLO11PoseEngine(Engine):
                 warnings=warnings or ["No artisan pose detected in clip."],
             )
 
+        # Pre-smooth raw wrist pixel trajectories before differentiation to suppress 2-4px keypoint jitter
+        pos_win = max(5, int(round(0.50 * fps)) | 1)
+        if T >= pos_win:
+            xs_s = savgol_filter(xs, window_length=pos_win, polyorder=2)
+            ys_s = savgol_filter(ys, window_length=pos_win, polyorder=2)
+        else:
+            xs_s = gaussian_filter1d(xs, sigma=1.0)
+            ys_s = gaussian_filter1d(ys, sigma=1.0)
+
         # Velocities + sliding principal-axis projection (removes slow postural drift)
-        vx = np.gradient(xs) * fps
-        vy = np.gradient(ys) * fps
+        vx = np.gradient(xs_s) * fps
+        vy = np.gradient(ys_s) * fps
 
         w = max(3, int(round(3.0 * fps)))
         df = pd.DataFrame({"xx": vx * vx, "yy": vy * vy, "xy": vx * vy})
@@ -169,7 +178,7 @@ class YOLO11PoseEngine(Engine):
         theta = np.unwrap(np.arctan2(2 * r["xy"].values, r["xx"].values - r["yy"].values)) / 2.0
         proj = vx * np.cos(theta) + vy * np.sin(theta)
 
-        win_sg = max(5, int(round(0.35 * fps)) | 1)
+        win_sg = max(5, int(round(0.45 * fps)) | 1)
         if T >= win_sg:
             proj = savgol_filter(proj, window_length=win_sg, polyorder=2)
         else:

@@ -98,12 +98,11 @@ def run_engines(clip, engine_ids, settings_by_engine=None, min_pause_sec=2.0, pr
     chunks = _build_chunks(float(clip.start_sec), float(clip.end_sec))
     n_chunks = len(chunks)
 
-    # Order optical_flow before adaptive_learner within each chunk so features share results cleanly
-    ordered_ids = list(engine_ids)
-    if "optical_flow" in ordered_ids and "adaptive_learner" in ordered_ids:
-        if ordered_ids.index("optical_flow") > ordered_ids.index("adaptive_learner"):
-            ordered_ids.remove("optical_flow")
-            ordered_ids.insert(ordered_ids.index("adaptive_learner"), "optical_flow")
+    # Order base CV engines (optical_flow, yolo11_pose, hand_landmarks) BEFORE adaptive_learner
+    # so AdaptiveLearner fuses all available signals in one zero-duplicate pass.
+    ordered_ids = [eid for eid in engine_ids if eid != "adaptive_learner"]
+    if "adaptive_learner" in engine_ids:
+        ordered_ids.append("adaptive_learner")
 
     per_engine_chunks = {eid: [] for eid in engine_ids}
     per_engine_errors = {}

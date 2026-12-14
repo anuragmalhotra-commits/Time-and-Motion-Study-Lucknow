@@ -61,7 +61,7 @@ class AdaptiveLearnerEngine(Engine):
             "result": of_res,
             "summary": {"movement_cycles": of_total},
         }]
-        for k_eid in ("hand_landmarks", "repnet_torch"):
+        for k_eid in ("yolo11_pose", "hand_landmarks", "repnet_torch"):
             if k_eid in shared:
                 sr = shared[k_eid]
                 base_outcomes.append({

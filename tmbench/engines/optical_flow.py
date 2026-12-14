@@ -95,7 +95,7 @@ class OpticalFlowEngine(Engine):
             warnings.append(f"In {whole_frame * 100:.0f}% of frames most of the picture moved - the camera may "
                             "have moved or been bumped. Counts in those parts are unreliable.")
         report(progress, 1.0, "Optical flow done")
-        return EngineResult(
+        res = EngineResult(
             engine_id=self.id, fps=fps, cum_counts=cum, active=active,
             score=np.clip(strength / (ref + 1e-9), 0, 1),
             event_times=(pos / fps).tolist(),
@@ -105,3 +105,14 @@ class OpticalFlowEngine(Engine):
             warnings=warnings,
             extra_series={"movement_signal_z": z},
         )
+        res._cached_signals = {
+            "fps": fps,
+            "energy": energy,
+            "vx": vx,
+            "vy": vy,
+            "proj": proj,
+            "n_pos": n_pos,
+            "n_neg": n_neg,
+            "active_ratio": float(active.mean()) if T else 0.0,
+        }
+        return res

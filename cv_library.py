@@ -384,10 +384,50 @@ def get_learner_status() -> dict:
     }
 
 
-def train_adaptive_model(epochs: int = 120, progress_callback=None) -> dict:
+def train_adaptive_model(epochs: int = 150, progress_callback=None) -> dict:
     configure_local_cv_paths()
     from tmbench.learning import learner
     return learner.train(epochs=epochs, progress_callback=progress_callback)
+
+
+def add_manual_clip_and_train(
+    video_path: str | Path,
+    start_sec: float,
+    end_sec: float,
+    manual_count: float,
+    clip_label: Optional[str] = None,
+    epochs: int = 150,
+    progress=None,
+) -> dict:
+    """Extracts YOLOv11 + OpticalFlow + self-discovered features for a verified clip,
+    logs its manual stitch count, and calibrates via RL + Backpropagation."""
+    configure_local_cv_paths()
+    from tmbench.learning import extract_clip_features, learner
+    from tmbench.pipeline import run_engines
+    from tmbench.video import Clip, probe
+
+    vp = Path(video_path)
+    info = probe(str(vp))
+    st_s = max(0.0, min(float(start_sec), info.duration_sec))
+    en_s = max(st_s + 5.0, min(float(end_sec), info.duration_sec))
+    clip = Clip(str(vp), st_s, en_s)
+    meta = parse_video_metadata(vp)
+
+    outcomes = run_engines(
+        clip,
+        ["optical_flow", "yolo11_pose"],
+        progress=lambda f, t: progress(0.05 + 0.65 * f, t) if progress else None,
+    )
+    feats = extract_clip_features(clip, meta=meta, base_outcomes=outcomes)
+    lbl = clip_label or f"{meta.get('artisan_id') or vp.stem}_{int(st_s)}-{int(en_s)}s"
+    n_buf = learner.add_ground_truth(lbl, vp.name, st_s, en_s, float(manual_count), feats, meta=meta)
+    train_res = learner.train(
+        epochs=epochs,
+        progress_callback=lambda f, t: progress(0.70 + 0.30 * f, t) if progress else None,
+    )
+    train_res["n_buffer"] = n_buf
+    train_res["features_added"] = {"of_raw": feats.of_raw_count, "yolo_raw": feats.yolo_raw_count, "auto": feats.auto_discovered_cycles}
+    return train_res
 
 
 def validate_manual_csv(csv_path: str | Path, engine_ids: Optional[List[str]] = None,
