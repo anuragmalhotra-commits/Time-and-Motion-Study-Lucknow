@@ -11,21 +11,6 @@ connections from the computer it runs on.
 > **indicator of hand movement**, not a verified stitch count.
 
 ---
-
-## 1. Set-up & Moving to a New Laptop (once per laptop)
-
-1. Install **Python 3.12** from python.org and tick *Add python.exe to PATH*.
-   (MediaPipe does not yet support Python 3.13.)
-2. On your new laptop, either:
-   - Run `git clone https://github.com/anuragmalhotra-commits/Time-and-Motion-Study-Lucknow.git C:\TimeAndMotion`, **or** copy the folder locally (avoid OneDrive).
-   - Copy your **`videos/`**, **`models/`**, and **`results/`** folders from the old laptop into the same folder so all field recordings, `master_results.csv`, and fine-tuned weights carry over.
-3. Double-click **`Setup_Environment.bat`**. It creates a self-contained `.venv` inside the folder with all dependencies (`PyTorch`, `YOLOv11 / ultralytics`, `OpenCV`, `MediaPipe`, `Matplotlib`, `Streamlit`), downloads any missing weights, and runs a self-test.
-   *(Because `.venv` is self-contained inside the folder, the new laptop will NOT need `C:\repnetvenv` or `C:\repnet_pkgs`.)*
-4. **Launch Options**:
-   - **`InSight_Engine.exe`** or **`Run_Pure_Engine.bat`** — launches the pure native Windows desktop application (YOLOv11-Pose + 60s streaming chunks for 14–30 min videos, zero browser). Double-click **`Build_EXE.bat`** if you want to build `InSight_Engine.exe` on the new laptop.
-   - **`Launch_App.bat`** — launches the browser dashboard (`app.py`).
-   - **`Run_Batch.bat`** — overnight command-line batch analysis across `videos/`.
-
 ## 2. Everyday use
 
 - Put videos in the **`videos`** folder (subfolders are fine).
