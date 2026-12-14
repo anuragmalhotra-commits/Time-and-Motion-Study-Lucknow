@@ -44,8 +44,12 @@ class YOLO11PoseEngine(Engine):
         Setting("prominence", "Peak prominence (robust z)", "float", 0.55, "Higher values filter smaller micro-jitters.", 0.1, 3.0, 0.05),
         Setting("conf_thresh", "YOLO keypoint confidence", "float", 0.25, "Minimum wrist keypoint detection confidence.", 0.05, 0.9, 0.05),
         Setting("max_gap_sec", "Bridge occlusion gaps up to (s)", "float", 0.8, "Interpolate brief moments when hoop hides wrist.", 0.0, 3.0, 0.2),
-        Setting("activity_rel", "Pause velocity threshold", "float", 0.14, "Frames moving slower than this fraction of 95th percentile speed count as pauses.", 0.02, 0.5, 0.02),
+        Setting("activity_rel", "Pause velocity threshold", "float", 0.12, "Frames moving slower than this fraction of 85th percentile speed count as pauses.", 0.02, 0.5, 0.02),
     ]
+
+    def __init__(self):
+        self._model = None
+        self._model_path_loaded = None
 
     def model_path(self) -> str | None:
         p = config.first_existing(getattr(config, "YOLO11_POSE_WEIGHTS_CANDIDATES", [config.MODELS_DIR / "yolo11n-pose.pt"]))
@@ -76,7 +80,11 @@ class YOLO11PoseEngine(Engine):
                 active=np.zeros(T, bool), method_used="YOLOv11-Pose (too few frames)",
             )
 
-        model = YOLO(self.model_path())
+        mp_file = self.model_path()
+        if self._model is None or self._model_path_loaded != mp_file:
+            self._model = YOLO(mp_file)
+            self._model_path_loaded = mp_file
+        model = self._model
 
         # Track left and right wrist coordinates + confidence
         tracks = {
@@ -167,9 +175,9 @@ class YOLO11PoseEngine(Engine):
         else:
             proj = gaussian_filter1d(proj, sigma=1.0)
 
-        # Active vs Pause segmentation
-        strength = pd.Series(np.abs(proj)).rolling(max(3, int(fps)), center=True, min_periods=1).mean().values
-        ref = float(np.percentile(strength, 95)) if T > 0 else 0.0
+        # Active vs Pause segmentation (2s rolling window + 85th-percentile avoids single-reposition false pauses)
+        strength = pd.Series(np.abs(proj)).rolling(max(3, int(round(2.0 * fps))), center=True, min_periods=1).mean().values
+        ref = float(np.percentile(strength, 85)) if T > 0 else 0.0
         active = strength > (s["activity_rel"] * ref) if ref > 0 else np.zeros(T, bool)
         if T >= 5:
             active = medfilt(active.astype(float), 5).astype(bool)

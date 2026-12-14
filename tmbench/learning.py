@@ -200,18 +200,8 @@ def extract_clip_features(clip, meta: Optional[dict] = None, base_outcomes: Opti
         "repnet_torch" in outcomes_dict and outcomes_dict["repnet_torch"].get("result") and
         outcomes_dict["repnet_torch"]["result"].score is not None) else 0.5)
 
-    # If hand landmarks were not pre-calculated, run a quick landmark check if model exists
+    # If hand landmarks were already computed in base_outcomes, read from them; avoid hidden extra full-video runs
     hl_detect_rate = 0.0
-    if hl_cnt <= 0:
-        try:
-            from .engines.hand_landmarks import HandLandmarkEngine
-            hle = HandLandmarkEngine()
-            if hle.check()[0] and T <= 450:  # within 30s
-                hl_res = hle.run(clip, hle.default_settings())
-                hl_cnt = float(hl_res.cum_counts[-1]) if len(hl_res.cum_counts) else 0.0
-                hl_detect_rate = float(np.mean(hl_res.active)) if len(hl_res.active) else 0.0
-        except Exception:
-            pass
 
     return ClipFeatures(
         duration_sec=round(duration, 2),

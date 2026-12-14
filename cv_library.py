@@ -241,7 +241,8 @@ def render_preview(video_path: str | Path, at_sec: float = 0.0, roi_bounds: tupl
 def parse_video_metadata(video_path: str | Path) -> dict:
     configure_local_cv_paths()
     from tmbench.naming import parse_filename
-    return parse_filename(Path(video_path).stem)
+    p = Path(video_path)
+    return parse_filename(p.stem, full_path=p)
 
 
 def analyze_clip(
@@ -252,6 +253,7 @@ def analyze_clip(
     engine_ids: Optional[List[str]] = None,
     settings_by_engine: Optional[dict] = None,
     min_pause_sec: float = 2.0,
+    movements_per_stitch: float = 1.0,
     save_results: bool = True,
     meta: Optional[dict] = None,
     source: str = "desktop_exe",
@@ -279,7 +281,7 @@ def analyze_clip(
     run_dir, warn = None, None
     if save_results:
         clean_meta = meta or parse_video_metadata(video_path)
-        ratio = round((stop - float(start_sec)) / max(info.duration_sec, 1e-6), 3)
+        ratio = float(movements_per_stitch) if movements_per_stitch and movements_per_stitch > 0 else 1.0
         run_dir, warn = save_outcomes(
             outcomes, clean_meta, info, clip, ratio, source, delete_source_video=False
         )
@@ -303,7 +305,7 @@ def batch_analyze_folder(
     """Batch-analyses all videos in a folder cleanly via local CV engines."""
     configure_local_cv_paths()
     from tmbench import storage
-    from tmbench.naming import parse_filename
+    from tmbench.naming import mask_aadhaar, parse_filename
     from tmbench.video import list_videos, probe
 
     videos = list_videos(Path(folder_path))
@@ -323,7 +325,7 @@ def batch_analyze_folder(
     total = len(videos)
 
     for i, vp in enumerate(videos):
-        name = Path(vp).name
+        name = mask_aadhaar(Path(vp).name)
         if progress:
             progress(i / max(total, 1), f"[{i + 1}/{total}] Inspecting {name}...")
         try:
@@ -338,7 +340,7 @@ def batch_analyze_folder(
                 details.append({"video": name, "status": "skipped", "cycles": "-"})
                 continue
 
-            meta = parse_filename(Path(vp).stem)
+            meta = parse_filename(Path(vp).stem, full_path=vp)
             res = analyze_clip(
                 vp,
                 0.0,

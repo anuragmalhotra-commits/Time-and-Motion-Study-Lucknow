@@ -44,22 +44,42 @@ class AdaptiveLearnerEngine(Engine):
 
     def run(self, clip, settings, progress=None) -> EngineResult:
         s = {**self.default_settings(), **(settings or {})}
-        report(progress, 0.1, "Extracting multi-signal features...")
-        features = extract_clip_features(clip, progress=lambda f, t: report(progress, 0.1 + 0.5 * f, t))
 
-        report(progress, 0.65, "Evaluating PyTorch Adaptive Calibrator...")
+        # Reuse optical flow if pipeline already ran it on this chunk; otherwise run it once
+        shared = getattr(clip, "_shared_outcomes", {})
+        of_res = shared.get("optical_flow")
+        if of_res is None:
+            report(progress, 0.1, "Running baseline optical flow...")
+            from .optical_flow import OpticalFlowEngine
+            of_engine = OpticalFlowEngine()
+            of_res = of_engine.run(clip, of_engine.default_settings(), progress=None)
+
+        of_total = float(of_res.cum_counts[-1]) if len(of_res.cum_counts) else 0.0
+        base_outcomes = [{
+            "engine_id": "optical_flow",
+            "ok": True,
+            "result": of_res,
+            "summary": {"movement_cycles": of_total},
+        }]
+        for k_eid in ("hand_landmarks", "repnet_torch"):
+            if k_eid in shared:
+                sr = shared[k_eid]
+                base_outcomes.append({
+                    "engine_id": k_eid,
+                    "ok": True,
+                    "result": sr,
+                    "summary": {"movement_cycles": float(sr.cum_counts[-1]) if len(sr.cum_counts) else 0.0},
+                })
+
+        report(progress, 0.45, "Extracting multi-signal features...")
+        features = extract_clip_features(clip, base_outcomes=base_outcomes,
+                                         progress=lambda f, t: report(progress, 0.45 + 0.35 * f, t))
+
+        report(progress, 0.85, "Evaluating PyTorch Adaptive Calibrator...")
         pred = learner.predict(features)
         total_cycles = float(pred["predicted_cycles"])
 
-        # Construct frame-by-frame trajectory calibrated to the predicted total
-        frames, fps, _ = clip.frames(self.target_fps, self.frame_size, self.fit)
-        T = len(frames)
-
-        # Baseline progression curve from optical flow signal
-        from .optical_flow import OpticalFlowEngine
-        of_engine = OpticalFlowEngine()
-        of_res = of_engine.run(clip, of_engine.default_settings(), progress=None)
-
+        fps = of_res.fps
         raw_cum = of_res.cum_counts
         raw_final = max(float(raw_cum[-1]), 1e-6) if len(raw_cum) else 1.0
 
@@ -67,13 +87,8 @@ class AdaptiveLearnerEngine(Engine):
         scale_factor = total_cycles / raw_final
         calibrated_cum = raw_cum * scale_factor
 
-        # Active flags
         active = of_res.active
-
-        # Event times
-        events = None
-        if of_res.event_times:
-            events = of_res.event_times
+        events = list(of_res.event_times) if of_res.event_times else None
 
         warnings = []
         if not pred.get("is_calibrated"):

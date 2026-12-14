@@ -329,7 +329,7 @@ class InSightEngineApp(tk.Tk):
 
         self.engine_vars: Dict[str, tk.BooleanVar] = {}
         self.engine_checks: Dict[str, ttk.Checkbutton] = {}
-        default_checked = {"yolo11_pose", "adaptive_learner", "optical_flow", "hand_landmarks"}
+        default_checked = {"yolo11_pose", "optical_flow", "adaptive_learner"}
         for idx, (eid, eng) in enumerate(self.engines.items()):
             var = tk.BooleanVar(value=(eid in default_checked))
             self.engine_vars[eid] = var

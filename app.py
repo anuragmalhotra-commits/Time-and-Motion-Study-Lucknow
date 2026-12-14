@@ -470,7 +470,7 @@ def page_analyse():
 
     # Session metadata (with auto-extraction from filename)
     st.markdown("#### 2. Session Context")
-    parsed_meta = parse_filename(Path(display_name).stem)
+    parsed_meta = parse_filename(Path(display_name).stem, full_path=display_name)
     meta = meta_form("an", defaults=parsed_meta)
 
     # Ratio & engine selection
@@ -591,7 +591,7 @@ def page_batch():
         st.info("No videos found in this folder.")
         return
 
-    rows = [{"include": True, "video": str(v.relative_to(folder)), **parse_filename(v.stem)} for v in vids]
+    rows = [{"include": True, "video": str(v.relative_to(folder)), **parse_filename(v.stem, full_path=v)} for v in vids]
     table = st.data_editor(
         pd.DataFrame(rows),
         hide_index=True,

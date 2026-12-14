@@ -56,7 +56,8 @@ rem ---- 3. Self-test ----------------------------------------------------------
 echo Running the self-test...
 "%VPY%" self_test.py
 echo.
-echo [DONE] Start the app with Launch_App.bat
+echo [DONE] Start the desktop app with Run_Pure_Engine.bat (or build EXE via Build_EXE.bat)
+echo        For the browser dashboard, use Launch_App.bat
 echo.
 pause
 exit /b 0

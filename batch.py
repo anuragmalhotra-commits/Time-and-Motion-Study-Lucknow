@@ -65,7 +65,7 @@ def main():
         if not todo:
             print(f"[{i}/{len(vids)}] {v.name}: already done")
             continue
-        meta = parse_filename(v.stem)
+        meta = parse_filename(v.stem, full_path=v)
         clip = Clip(str(v), start, end)
         t0 = time.time()
         outs = run_engines(clip, todo, user_settings, config.DEFAULT_MIN_PAUSE_SEC)
