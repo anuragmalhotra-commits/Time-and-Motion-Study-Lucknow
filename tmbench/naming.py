@@ -12,10 +12,19 @@ _NOISE_WORDS = re.compile(
 )
 
 
+def mask_id_number(raw: str) -> str:
+    """Masks personal numeric IDs (e.g. Aadhaar), preserving only the last 4 digits for uniqueness."""
+    digits = re.sub(r"[\s-]+", "", str(raw or ""))
+    if len(digits) <= 4:
+        return digits
+    return f"****{digits[-4:]}"
+
+
 def parse_filename(stem: str, full_path: str | Path | None = None) -> dict:
     """Parses study metadata from structured names (LKO03_V1_G_A) OR field names/folders
     (e.g. Without_glasses_main__7th_dec / 'T0- Ishrat Jahan - adhar no- 926158701424.mp4').
-    Preserves numeric IDs alongside artisan names so artisans with identical names stay distinct."""
+    Masks long personal IDs (keeping only the last 4 digits) so artisans with identical names stay distinct
+    without exposing full ID numbers in shared CSVs or run-folder names."""
     combined = f"{full_path} {stem}" if full_path else stem
     q_all = combined.lower()
 
@@ -26,6 +35,8 @@ def parse_filename(stem: str, full_path: str | Path | None = None) -> dict:
     if len(parts) >= 2 and not any(" " in p for p in parts[:2]):
         cand_id = parts[0].strip()
         if cand_id:
+            if _ID_NUM_RE.fullmatch(cand_id):
+                cand_id = mask_id_number(cand_id)
             out["artisan_id"] = cand_id
         for p in parts[1:]:
             q = p.lower()
@@ -59,21 +70,21 @@ def parse_filename(stem: str, full_path: str | Path | None = None) -> dict:
         elif re.search(r"(?:^|[\s_-])(?:m3|3m|t2|checkin)(?:$|[\s_-])", q_all):
             out["visit"] = "3-month check-in"
 
-    # 3. Extract clean artisan name + distinguishing numeric ID (prevents same-name collisions)
+    # 3. Extract clean artisan name + masked distinguishing ID suffix (prevents same-name collisions)
     if not out["artisan_id"]:
         id_match = _ID_NUM_RE.search(stem)
-        unique_num = re.sub(r"[\s-]+", "", id_match.group(1)) if id_match else ""
+        masked_num = mask_id_number(id_match.group(1)) if id_match else ""
         cleaned = _ID_NUM_RE.sub(" ", stem)
         cleaned = _NOISE_WORDS.sub(" ", cleaned)
         cleaned = re.sub(r"[-_.,]+", " ", cleaned)
         cleaned = re.sub(r"\b\d+\b", " ", cleaned)
         cleaned = re.sub(r"\s+", " ", cleaned).strip()
-        if cleaned and unique_num:
-            out["artisan_id"] = f"{cleaned} ({unique_num})"[:48]
+        if cleaned and masked_num:
+            out["artisan_id"] = f"{cleaned} ({masked_num})"[:48]
         elif cleaned:
             out["artisan_id"] = cleaned[:40]
-        elif unique_num:
-            out["artisan_id"] = unique_num[:40]
+        elif masked_num:
+            out["artisan_id"] = masked_num[:40]
         else:
             out["artisan_id"] = "UNLABELLED"
 

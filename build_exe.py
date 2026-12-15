@@ -63,13 +63,10 @@ def _stdlib_hidden_imports() -> list[str]:
 
 
 def main() -> int:
-    venv_py = Path(r"C:\repnetvenv\Scripts\python.exe")
+    venv_py = ROOT / ".venv" / "Scripts" / "python.exe"
     py_exe = str(venv_py if venv_py.exists() else sys.executable)
 
     env = os.environ.copy()
-    extra_pkgs = [r"C:\repnet_pkgs", r"C:\repnetvenv\Lib\site-packages"]
-    existing = [p for p in extra_pkgs if Path(p).exists()]
-    env["PYTHONPATH"] = os.pathsep.join(existing + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
 
     dist_dir = ROOT / "_exe_dist"
     work_dir = ROOT / "_exe_build"
@@ -85,13 +82,11 @@ def main() -> int:
         "--clean",
         "--onedir",
         "--contents-directory", "_runtime",
-        "--console",
+        "--windowed",
         "--name", "InSight_Engine",
         "--distpath", str(dist_dir),
         "--workpath", str(work_dir),
         "--specpath", str(spec_dir),
-        "--paths", r"C:\repnet_pkgs",
-        "--paths", r"C:\repnetvenv\Lib\site-packages",
         "--collect-data", "tzdata",
         "--collect-submodules", "PIL",
         "--collect-submodules", "unittest",

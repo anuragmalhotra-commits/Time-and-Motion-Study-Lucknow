@@ -7,7 +7,6 @@ movement cycles while rejecting background clutter and camera noise.
 """
 from __future__ import annotations
 
-import importlib.util
 from pathlib import Path
 
 import numpy as np
@@ -56,8 +55,11 @@ class YOLO11PoseEngine(Engine):
         return str(p) if p else None
 
     def check(self):
-        if importlib.util.find_spec("ultralytics") is None:
-            return False, "The ultralytics (YOLOv11) package is not installed."
+        try:
+            import torch  # noqa: F401
+            import ultralytics  # noqa: F401
+        except Exception as exc:
+            return False, f"PyTorch / ultralytics cannot load: {exc}"
         mp = self.model_path()
         if not mp:
             return False, f"yolo11n-pose.pt not found in {config.MODELS_DIR}."

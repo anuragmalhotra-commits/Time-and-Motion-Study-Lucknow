@@ -1,13 +1,7 @@
 """Paths and defaults. Everything can be overridden with environment variables, so no
 code needs editing on a new computer."""
 import os
-import sys
 from pathlib import Path
-
-# Auto-inject virtual environment packages into sys.path
-for _extra in [r"C:\repnetvenv\Lib\site-packages", r"C:\repnet_pkgs"]:
-    if Path(_extra).exists() and _extra not in sys.path:
-        sys.path.insert(0, _extra)
 
 APP_DIR = (
     Path(os.environ["INSIGHT_APP_DIR"]).resolve()
@@ -30,6 +24,8 @@ LEGACY_PKGS_DIR = _path("INSIGHT_PKGS_DIR", r"C:\repnet_pkgs")      # the origin
 
 MASTER_CSV = RESULTS_DIR / "master_results.csv"
 VALIDATION_DIR = RESULTS_DIR / "validation"
+STUDY_SETTINGS_FILE = RESULTS_DIR / "study_settings.json"
+LOG_FILE = RESULTS_DIR / "logs" / "app.log"
 
 # Model files (first existing candidate is used)
 HAND_MODEL_CANDIDATES = [MODELS_DIR / "hand_landmarker.task", LEGACY_PKGS_DIR / "hand_landmarker.task"]

@@ -33,15 +33,22 @@ models/*
 *.tar.gz
 *.zip
 
-# Results - ignore heavy raw frame runs, but track lightweight master CSV & learning registry
+# Results - ignore heavy raw frame runs, logs, exports, and local backups
 results/runs/
 results/validation/
+results/logs/
+results/exports/
+results/study_settings.json
 !results/master_results.csv
 !results/learning/
 !results/learning/**
+results/learning/*.bak
+results/learning/*.corrupt_*
+results/learning/*.tmp
 
-# Local configuration and IDE
+# Local configuration, caches and IDE
 .env
+.pytest_cache/
 .vscode/
 .idea/
 .DS_Store

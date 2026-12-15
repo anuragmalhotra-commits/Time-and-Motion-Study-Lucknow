@@ -10,10 +10,11 @@ Implements a 3-stage hybrid vision learning architecture for Chikankari Time & M
 """
 import json
 import logging
+import os
+import shutil
 import time
 from dataclasses import asdict, dataclass
-from pathlib import Path
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 import cv2
 import numpy as np
@@ -27,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 LEARNING_DIR = config.RESULTS_DIR / "learning"
 REGISTRY_FILE = LEARNING_DIR / "ground_truth_registry.json"
+REGISTRY_BACKUP = LEARNING_DIR / "ground_truth_registry.json.bak"
 CHECKPOINT_PATH = config.MODELS_DIR / "adaptive_pytorch_calibrator.pt"
 HISTORY_FILE = LEARNING_DIR / "learning_history.json"
 
@@ -335,7 +337,7 @@ def _rl_policy_calibrate(C_np: np.ndarray, Y_np: np.ndarray, episodes: int = 80)
     best_weights = np.ones(n_signals) / n_signals
     best_alpha = init_alpha
 
-    for ep in range(episodes):
+    for _ep in range(episodes):
         # Softmax exploration policy over CV engine weights
         exp_l = np.exp(logits - np.max(logits))
         probs = exp_l / np.sum(exp_l)
@@ -408,7 +410,7 @@ class ChikankariCycleNet:
                 )
 
             def forward(self, x, base_candidates):
-                x_norm = self.norm(x) if x.shape[0] > 1 else x
+                x_norm = self.norm(x) if (not self.training or x.shape[0] > 1) else x
                 feat = self.backbone(x_norm)
                 gates = self.gate(feat)  # [B, 4]
                 base_blend = (gates * base_candidates).sum(dim=-1, keepdim=True)
@@ -453,27 +455,84 @@ class ContinuousLearner:
             logger.warning(f"Could not initialize PyTorch model: {e}")
             self.model = None
 
+    @staticmethod
+    def _filter_records(records: list) -> List[dict]:
+        if not isinstance(records, list):
+            raise ValueError("Registry JSON root must be a list.")
+        clean = []
+        for r in records:
+            feat = r.get("features", {})
+            dur = float(feat.get("duration_sec", 0.0) or 0.0)
+            ref = float(r.get("reference_count", 0.0) or 0.0)
+            pace = ref / (dur / 60.0) if dur > 0 else 0
+            if dur >= 5.0 and ref > 0 and 2.0 <= pace <= 120.0 and not np.isnan(dur) and not np.isnan(ref):
+                clean.append(r)
+        return clean
+
     def read_registry(self) -> List[dict]:
         if not REGISTRY_FILE.exists():
+            if REGISTRY_BACKUP.exists():
+                with open(REGISTRY_BACKUP, "r", encoding="utf-8") as bf:
+                    return self._filter_records(json.load(bf))
             return []
         try:
             with open(REGISTRY_FILE, "r", encoding="utf-8") as f:
-                records = json.load(f)
-                clean = []
-                for r in records:
-                    feat = r.get("features", {})
-                    dur = float(feat.get("duration_sec", 0.0) or 0.0)
-                    ref = float(r.get("reference_count", 0.0) or 0.0)
-                    pace = ref / (dur / 60.0) if dur > 0 else 0
-                    if dur >= 5.0 and ref > 0 and 2.0 <= pace <= 120.0 and not np.isnan(dur) and not np.isnan(ref):
-                        clean.append(r)
-                return clean
-        except Exception:
-            return []
+                return self._filter_records(json.load(f))
+        except Exception as exc:
+            # Preserve the damaged file and attempt recovery from the backup rather than returning []
+            corrupt_copy = REGISTRY_FILE.with_name(f"{REGISTRY_FILE.name}.corrupt_{time.strftime('%Y%m%d_%H%M%S')}")
+            try:
+                shutil.copy2(REGISTRY_FILE, corrupt_copy)
+            except OSError:
+                pass
+            logger.error("Damaged registry at %s preserved to %s: %s", REGISTRY_FILE, corrupt_copy, exc)
+            if REGISTRY_BACKUP.exists():
+                try:
+                    with open(REGISTRY_BACKUP, "r", encoding="utf-8") as bf:
+                        recovered = self._filter_records(json.load(bf))
+                    shutil.copy2(REGISTRY_BACKUP, REGISTRY_FILE)
+                    return recovered
+                except Exception:
+                    pass
+            raise RuntimeError(
+                f"Knowledge base file {REGISTRY_FILE.name} is damaged (backup saved to {corrupt_copy.name}) "
+                f"and could not be recovered automatically: {exc}"
+            ) from exc
 
     def write_registry(self, records: List[dict]):
-        with open(REGISTRY_FILE, "w", encoding="utf-8") as f:
+        LEARNING_DIR.mkdir(parents=True, exist_ok=True)
+        if REGISTRY_FILE.exists():
+            try:
+                with open(REGISTRY_FILE, "r", encoding="utf-8") as f:
+                    self._filter_records(json.load(f))
+                shutil.copy2(REGISTRY_FILE, REGISTRY_BACKUP)
+            except Exception:
+                pass
+        tmp = REGISTRY_FILE.with_suffix(".json.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(records, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, REGISTRY_FILE)
+        try:
+            shutil.copy2(REGISTRY_FILE, REGISTRY_BACKUP)
+        except OSError:
+            pass
+
+    def remove_ground_truth_indices(self, indices: List[int]) -> List[dict]:
+        """Removes one or more verified records by 0-based index and updates disk/checkpoint state."""
+        records = self.read_registry()
+        idx_set = {i for i in indices if 0 <= i < len(records)}
+        if not idx_set:
+            return []
+        removed = [records[i] for i in sorted(idx_set)]
+        remaining = [r for i, r in enumerate(records) if i not in idx_set]
+        self.write_registry(remaining)
+        if not remaining:
+            self.model = None
+            if CHECKPOINT_PATH.exists():
+                CHECKPOINT_PATH.unlink()
+        return removed
 
     def add_ground_truth(self, clip_label: str, video_file: str, start_sec: float, end_sec: float,
                          reference_count: float, features: ClipFeatures, meta: Optional[dict] = None) -> int:

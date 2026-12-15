@@ -741,10 +741,25 @@ def page_validate():
                     "Pace (stitches/min)": round(pace, 1)
                 })
             st.dataframe(pd.DataFrame(rows), width="stretch")
-            if st.button("🗑️ Reset Knowledge Base Buffer", key="btn_clear_reg"):
-                learner.write_registry([])
-                st.success("Knowledge base reset. You can add fresh verified clips.")
-                st.rerun()
+            labels = [
+                f"{i + 1}. {r.get('video_file', '')} [{r.get('clip_label', '')}] "
+                f"({float(r.get('start_sec', 0.0)):.0f}s-{float(r.get('end_sec', 0.0)):.0f}s, Manual: {r.get('reference_count', 0)})"
+                for i, r in enumerate(reg)
+            ]
+            to_del = st.multiselect("Select entries to remove", options=list(range(len(reg))), format_func=lambda idx: labels[idx], key="kb_del_sel")
+            c_del, c_rst = st.columns(2)
+            with c_del:
+                if st.button("🗑️ Delete Selected Clips & Re-Calibrate", disabled=not to_del, key="btn_del_reg"):
+                    learner.remove_ground_truth_indices(to_del)
+                    if learner.read_registry():
+                        learner.train(epochs=int(epochs))
+                    st.success(f"Removed {len(to_del)} entry(s) and updated the model.")
+                    st.rerun()
+            with c_rst:
+                if st.button("🗑️ Reset Knowledge Base Buffer", key="btn_clear_reg"):
+                    learner.remove_ground_truth_indices(list(range(len(reg))))
+                    st.success("Knowledge base reset. You can add fresh verified clips.")
+                    st.rerun()
         else:
             st.info("No verified clips in buffer yet. Add counts below to start continuous learning.")
 
