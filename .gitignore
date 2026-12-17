@@ -38,7 +38,11 @@ results/runs/
 results/validation/
 results/logs/
 results/exports/
+results/report/
 results/study_settings.json
+results_legacy_archive/
+_working_copies/
+private_keys/
 !results/master_results.csv
 !results/learning/
 !results/learning/**

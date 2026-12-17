@@ -31,11 +31,13 @@ _DLL_HANDLES: List[Any] = []
 _PREVIEW_YOLO_CACHE: Dict[str, Any] = {}
 
 DEFAULT_STUDY_SETTINGS: Dict[str, Any] = {
-    "version": "1.0",
-    "study_engine": "optical_flow",
+    "version": "3.0-stitch",
+    "study_engine": "stitch_pull",
     "movements_per_stitch": 1.0,
     "ratio_validated": False,
-    "min_pause_sec": 2.0,
+    "min_pause_sec": 4.0,
+    "pause_median_mult": 3.0,
+    "trim_sec": 5.0,
     "camera_crops": {},
 }
 
@@ -159,12 +161,20 @@ def connect(app_dir: Optional[str | Path] = None, verify_imports: bool = True) -
     versions: Dict[str, str] = {}
     errors: Dict[str, str] = {}
 
-    for mod_name in ("cv2", "torch", "ultralytics", "scipy", "mediapipe"):
+    for mod_name in ("cv2", "numpy", "scipy", "pandas", "mediapipe"):
         try:
             mod = importlib.import_module(mod_name)
             versions[mod_name] = getattr(mod, "__version__", "loaded")
         except Exception as exc:
             errors[mod_name] = f"{type(exc).__name__}: {exc}"
+
+    # PyTorch / YOLO are optional second-opinion frameworks
+    for opt_name in ("torch", "ultralytics"):
+        try:
+            mod = importlib.import_module(opt_name)
+            versions[opt_name] = getattr(mod, "__version__", "loaded")
+        except Exception:
+            pass
 
     engines_ready: List[str] = []
     engine_errors: Dict[str, str] = {}
@@ -228,16 +238,21 @@ def load_study_settings() -> Dict[str, Any]:
 
     out = dict(DEFAULT_STUDY_SETTINGS)
     out["camera_crops"] = {}
+    out["engine_defaults"] = {}
     p = config.STUDY_SETTINGS_FILE
     if p.exists():
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
             if isinstance(data, dict):
-                for k in ("version", "study_engine", "movements_per_stitch", "ratio_validated", "min_pause_sec"):
+                for k in ("version", "study_engine", "movements_per_stitch", "ratio_validated", "min_pause_sec", "trim_sec"):
                     if k in data:
                         out[k] = data[k]
                 if isinstance(data.get("camera_crops"), dict):
                     out["camera_crops"] = dict(data["camera_crops"])
+                if isinstance(data.get("engine_defaults"), dict):
+                    out["engine_defaults"] = {
+                        str(ek): dict(ev) for ek, ev in data["engine_defaults"].items() if isinstance(ev, dict)
+                    }
         except Exception:
             pass
     return out
@@ -250,7 +265,7 @@ def save_study_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
 
     config.RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     merged = load_study_settings()
-    for k in ("version", "study_engine", "movements_per_stitch", "ratio_validated", "min_pause_sec", "camera_crops"):
+    for k in ("version", "study_engine", "movements_per_stitch", "ratio_validated", "min_pause_sec", "trim_sec", "camera_crops", "engine_defaults"):
         if k in settings:
             merged[k] = settings[k]
     tmp = config.STUDY_SETTINGS_FILE.with_suffix(".json.tmp")
@@ -284,11 +299,17 @@ def _effective_settings_by_engine(
 ) -> dict:
     from tmbench.engines import ENGINES
 
-    ver = study_version or str(load_study_settings().get("version", "1.0"))
+    loaded = load_study_settings()
+    ver = study_version or str(loaded.get("version", "1.0"))
+    saved_defaults = loaded.get("engine_defaults") or {}
     out = {}
     for eid in engine_ids:
         eng = ENGINES[eid]
-        merged = {**eng.default_settings(), **(settings_by_engine or {}).get(eid, {})}
+        merged = {
+            **eng.default_settings(),
+            **(saved_defaults.get(eid) or {}),
+            **((settings_by_engine or {}).get(eid) or {}),
+        }
         merged["study_settings_version"] = ver
         out[eid] = merged
     return out
@@ -368,11 +389,25 @@ def analyze_clip(
     )
 
     run_dir, warn = None, None
+    manifest_path = None
     if save_results:
+        import time as _time
+        t_start = _time.strftime("%Y-%m-%d %H:%M:%S")
+        from tmbench.manifest import create_run_manifest
+
         clean_meta = meta or parse_video_metadata(video_path)
         ratio = float(movements_per_stitch) if movements_per_stitch and movements_per_stitch > 0 else 1.0
         run_dir, warn = save_outcomes(
             outcomes, clean_meta, info, clip, ratio, source, delete_source_video=False
+        )
+        manifest_path = create_run_manifest(
+            run_dir,
+            code=clean_meta.get("code") or clean_meta.get("artisan_id") or "",
+            raw_path=video_path,
+            settings=eff_settings,
+            start_time=t_start,
+            end_time=_time.strftime("%Y-%m-%d %H:%M:%S"),
+            intake_rec=clean_meta,
         )
 
     return {
@@ -380,6 +415,96 @@ def analyze_clip(
         "clip": clip,
         "outcomes": outcomes,
         "run_dir": str(run_dir) if run_dir else None,
+        "manifest_path": str(manifest_path) if manifest_path else None,
+        "warning": warn,
+    }
+
+
+def run_intake_and_stitch(
+    raw_path: str | Path,
+    artisan_label: str,
+    visit: str,
+    condition: str,
+    motif: str,
+    first_needle_s: float,
+    final_knot_s: float,
+    enumerator_code: str,
+    trim_sec: float = 5.0,
+    build_copy: bool = True,
+    engine_ids: Optional[List[str]] = None,
+    settings_by_engine: Optional[dict] = None,
+    min_pause_sec: Optional[float] = None,
+    progress: Optional[Callable[[float, str], None]] = None,
+    cancel_event=None,
+) -> dict:
+    """Runs log-sheet intake, creates a 480 px CFR working copy, runs stitch_pull, and writes manifest."""
+    configure_local_cv_paths()
+    import time as _time
+    from tmbench import config, intake
+    from tmbench.manifest import create_run_manifest
+    from tmbench.pipeline import run_engines, save_outcomes
+    from tmbench.video import Clip, probe
+
+    t_start = _time.strftime("%Y-%m-%d %H:%M:%S")
+    rec = intake.create_intake_record(
+        raw_path=raw_path,
+        artisan_label=artisan_label,
+        visit=visit,
+        condition=condition,
+        motif=motif,
+        first_needle_s=first_needle_s,
+        final_knot_s=final_knot_s,
+        enumerator_code=enumerator_code,
+        trim_sec=trim_sec,
+        build_copy=build_copy,
+        progress=lambda f, t: progress(0.05 + 0.25 * f, t) if progress else None,
+        cancel_event=cancel_event,
+    )
+
+    target_video = rec.get("working_copy_path") or str(raw_path)
+    info = probe(target_video)
+    seg_s = 0.0 if rec.get("working_copy_path") else float(rec["task_start_s"])
+    seg_e = float(info.duration_sec) if rec.get("working_copy_path") else float(rec["task_end_s"])
+    clip = Clip(target_video, seg_s, seg_e)
+    selected = engine_ids or ["stitch_pull"]
+    eff_settings = _effective_settings_by_engine(selected, settings_by_engine)
+    eff_min_pause = float(min_pause_sec) if min_pause_sec is not None else config.DEFAULT_MIN_PAUSE_SEC
+
+    outcomes = run_engines(
+        clip,
+        selected,
+        settings_by_engine=eff_settings,
+        min_pause_sec=eff_min_pause,
+        progress=lambda f, t: progress(0.30 + 0.65 * f, t) if progress else None,
+        cancel_event=cancel_event,
+    )
+    meta = {
+        "code": rec["code"],
+        "artisan_id": rec["code"],
+        "visit": rec["visit"],
+        "condition": rec["condition"],
+        "motif": rec["motif"],
+        "observer": rec["enumerator_code"],
+        "validation_status": config.VALIDATION_STATUS,
+    }
+    run_dir, warn = save_outcomes(outcomes, meta, info, clip, 1.0, "stitch_intake", delete_source_video=False)
+    man_path = create_run_manifest(
+        run_dir,
+        code=rec["code"],
+        raw_path=raw_path,
+        settings=eff_settings,
+        start_time=t_start,
+        end_time=_time.strftime("%Y-%m-%d %H:%M:%S"),
+        intake_rec=rec,
+    )
+    if progress:
+        progress(1.0, f"Saved {rec['code']} to {run_dir}")
+    return {
+        "intake": rec,
+        "video_info": info,
+        "outcomes": outcomes,
+        "run_dir": str(run_dir),
+        "manifest_path": str(man_path),
         "warning": warn,
     }
 
@@ -422,6 +547,20 @@ def assess_quality_light(outcomes: List[dict]) -> dict:
             elif vis < 50.0:
                 severity = max(severity, 1)
                 msg = f"Wrist visible in {vis:.0f}% of frames."
+                if msg not in reasons:
+                    reasons.append(msg)
+
+        if "ring_found_pct" in det:
+            r_vis = float(det["ring_found_pct"] or 0.0)
+            if r_vis < 50.0:
+                severity = max(severity, 2)
+            elif r_vis < 65.0:
+                severity = max(severity, 1)
+            f_min = int(det.get("flagged_minutes", 0) or 0)
+            t_min = int(det.get("total_minutes", 0) or 0)
+            if f_min > 0:
+                severity = max(severity, 1)
+                msg = f"{f_min} of {t_min} minute(s) flagged for review."
                 if msg not in reasons:
                     reasons.append(msg)
 

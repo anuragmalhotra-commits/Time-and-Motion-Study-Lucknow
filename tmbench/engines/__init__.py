@@ -1,25 +1,27 @@
-"""Engine registry. Order here is the order shown in the app."""
+"""Engine registry. StitchPullEngine is the primary study method."""
 from .adaptive_learner import AdaptiveLearnerEngine
-from .yolo11_pose import YOLO11PoseEngine
-from .optical_flow import OpticalFlowEngine
 from .hand_landmarks import HandLandmarkEngine
-from .repnet_torch import RepNetTorchEngine
-from .transrac_official import TransRACEngine
 from .motion_energy import MotionEnergyEngine
+from .optical_flow import OpticalFlowEngine
 from .repnet_tf_legacy import RepNetTFLegacyEngine
+from .repnet_torch import RepNetTorchEngine
+from .stitch_pull import StitchPullEngine
+from .transrac_official import TransRACEngine
+from .yolo11_pose import YOLO11PoseEngine
 
-# Active engines shown in the Desktop App, Web App, and Validation checks
+# Primary study method + confirming/second-opinion engines
 ENGINES = {e.id: e for e in [
-    AdaptiveLearnerEngine(),
-    YOLO11PoseEngine(),
-    OpticalFlowEngine(),
+    StitchPullEngine(),
     HandLandmarkEngine(),
     RepNetTorchEngine(),
+    OpticalFlowEngine(),
+    YOLO11PoseEngine(),
     TransRACEngine(),
 ]}
 
-# Legacy engines kept importable for archival compatibility only
+# Legacy / unvalidated archival engines (excluded from primary study UI)
 LEGACY_ENGINES = {e.id: e for e in [
+    AdaptiveLearnerEngine(),
     MotionEnergyEngine(),
     RepNetTFLegacyEngine(),
 ]}

@@ -21,7 +21,8 @@ def _safe(text, fallback="NA"):
 
 def make_run_dir(meta, video_name):
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    name = "_".join([stamp, _safe(meta.get("artisan_id"), "UNLABELLED"), _safe(meta.get("visit")),
+    code = meta.get("code") or meta.get("artisan_id")
+    name = "_".join([stamp, _safe(code, "UNLABELLED"), _safe(meta.get("visit")),
                      _safe(meta.get("motif")), _safe(meta.get("condition")), _safe(Path(video_name).stem)[:20]])
     d = config.RESULTS_DIR / "runs" / name
     n = 1
@@ -32,8 +33,8 @@ def make_run_dir(meta, video_name):
     return d
 
 
-def save_engine_output(run_dir, outcome):
-    """Writes frame-level, pauses, per-fifth and summary files for one engine."""
+def save_engine_output(run_dir, outcome, meta=None):
+    """Writes frame-level, pauses, per-fifth, stitch_events, minutes, and tracking files."""
     eid = outcome["engine_id"]
     if not outcome.get("ok"):
         (run_dir / f"{eid}_ERROR.txt").write_text(outcome.get("error", "unknown error"), encoding="utf-8")
@@ -54,9 +55,50 @@ def save_engine_output(run_dir, outcome):
         pd.DataFrame({"cycle_time_sec": np.round(r.event_times, 3)}).to_csv(
             run_dir / f"{eid}_cycle_events.csv", index=False, encoding="utf-8-sig")
 
+    det = getattr(r, "details", None) or {}
+    if "stitch_events" in det:
+        ev_rows = []
+        code = (meta or {}).get("code") or (meta or {}).get("artisan_id") or ""
+        visit = (meta or {}).get("visit", "")
+        cond = (meta or {}).get("condition", "")
+        motif = (meta or {}).get("motif", "")
+        for idx, ev in enumerate(det["stitch_events"], 1):
+            ev_rows.append({
+                "code": code,
+                "visit": visit,
+                "condition": cond,
+                "motif": motif,
+                "event_no": idx,
+                "time_s": round(float(ev["time_s"]), 3),
+                "confidence": round(float(ev.get("confidence", 0.0)), 3),
+                "tilt_dip": round(float(ev.get("tilt_dip", 0.0)), 4),
+                "hand_away": bool(ev.get("hand_away", False)),
+                "source": ev.get("source", "tool"),
+                "reviewed": bool(ev.get("reviewed", False)),
+            })
+        ev_cols = ["code", "visit", "condition", "motif", "event_no", "time_s", "confidence", "tilt_dip", "hand_away", "source", "reviewed"]
+        pd.DataFrame(ev_rows, columns=ev_cols).to_csv(run_dir / "stitch_events.csv", index=False, encoding="utf-8-sig")
+        outcome["pauses"].to_csv(run_dir / "pauses.csv", index=False, encoding="utf-8-sig")
+    if "minutes_df" in det and det["minutes_df"] is not None:
+        mdf = det["minutes_df"].copy()
+        if meta:
+            mdf["code"] = meta.get("code") or meta.get("artisan_id") or ""
+        mdf.to_csv(run_dir / "minutes.csv", index=False, encoding="utf-8-sig")
+    if "tracking_df" in det and det["tracking_df"] is not None:
+        det["tracking_df"].to_csv(run_dir / "tracking.csv", index=False, encoding="utf-8-sig")
+
 
 def master_row(meta, info, clip, outcome, settings, ratio, source):
-    row = {"run_timestamp": time.strftime("%Y-%m-%d %H:%M:%S"), "app_version": __version__, "source": source}
+    code = meta.get("code") or meta.get("artisan_id") or ""
+    val_status = meta.get("validation_status") or config.VALIDATION_STATUS
+    row = {
+        "run_timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "app_version": __version__,
+        "version": __version__,
+        "validation_status": val_status,
+        "source": source,
+        "code": code,
+    }
     row.update({k: meta.get(k, "") for k in META_FIELDS})
     row.update({
         "video_file": Path(info.path).name, "video_fingerprint": info.fingerprint,
@@ -73,9 +115,24 @@ def master_row(meta, info, clip, outcome, settings, ratio, source):
         r = outcome["result"]
         row["method_used"] = r.method_used
         row["warnings"] = " | ".join(r.warnings)
-        row["details_json"] = json.dumps(r.details, default=str)
+        safe_details = {
+            k: v for k, v in (r.details or {}).items()
+            if k not in ("tracking_df", "minutes_df", "custom_metrics", "stitch_events")
+        }
+        row["details_json"] = json.dumps(safe_details, default=str)
         row.update(outcome["summary"])
-        row["est_stitches"] = round(outcome["summary"]["movement_cycles"] / ratio, 2) if ratio else ""
+        row["stitches"] = outcome["summary"].get("stitches", outcome["summary"].get("movement_cycles"))
+        row["completion_time_s"] = outcome["summary"].get("completion_time_s", outcome["summary"].get("duration_sec"))
+        row["active_pace"] = outcome["summary"].get("active_pace_per_min")
+        row["overall_pace"] = outcome["summary"].get("overall_pace_per_min")
+        row["interval_median_s"] = outcome["summary"].get("median_cycle_sec")
+        row["interval_cv"] = outcome["summary"].get("cycle_cv_pct")
+        row["pace_by_fifth"] = outcome["summary"].get("pace_change_per_fifth")
+        row["est_stitches"] = (
+            outcome["summary"]["stitches"]
+            if "stitches" in outcome["summary"]
+            else (round(outcome["summary"]["movement_cycles"] / ratio, 2) if ratio else "")
+        )
     row["results_folder"] = str(outcome.get("run_dir", ""))
     return row
 

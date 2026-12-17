@@ -19,13 +19,16 @@ VIDEO_DIR = _path("INSIGHT_VIDEO_DIR", APP_DIR / "videos")          # videos lis
 RESULTS_DIR = _path("INSIGHT_RESULTS_DIR", APP_DIR / "results")     # all outputs
 UPLOAD_DIR = APP_DIR / "_uploads"                                   # browser uploads (purged after 24 h)
 MODELS_DIR = _path("INSIGHT_MODELS_DIR", APP_DIR / "models")        # model files
+PRIVATE_KEYS_DIR = _path("INSIGHT_KEYS_DIR", APP_DIR / "private_keys")  # code-to-name key (outside results/)
+WORKING_COPIES_DIR = _path("INSIGHT_WORKING_DIR", APP_DIR / "_working_copies")  # derived 480px CFR copies
 THIRD_PARTY_DIR = APP_DIR / "third_party"                           # downloaded model code
-LEGACY_PKGS_DIR = _path("INSIGHT_PKGS_DIR", r"C:\repnet_pkgs")      # the original set-up
+LEGACY_PKGS_DIR = _path("INSIGHT_PKGS_DIR", APP_DIR / "legacy_pkgs")
 
 MASTER_CSV = RESULTS_DIR / "master_results.csv"
 VALIDATION_DIR = RESULTS_DIR / "validation"
 STUDY_SETTINGS_FILE = RESULTS_DIR / "study_settings.json"
 LOG_FILE = RESULTS_DIR / "logs" / "app.log"
+VALIDATION_STATUS = os.environ.get("INSIGHT_VALIDATION_STATUS", "not validated")
 
 # Model files (first existing candidate is used)
 HAND_MODEL_CANDIDATES = [MODELS_DIR / "hand_landmarker.task", LEGACY_PKGS_DIR / "hand_landmarker.task"]
@@ -46,7 +49,20 @@ VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".m4v"}
 MAX_FRAME_BYTES = int(float(os.environ.get("INSIGHT_MAX_FRAME_GB", "2.5")) * 1e9)
 
 # Study defaults (record any change - they are saved with every result)
-DEFAULT_MIN_PAUSE_SEC = 2.0
+DEFAULT_MIN_PAUSE_SEC = 4.0
+MIN_PAUSE_FLOOR_SEC = DEFAULT_MIN_PAUSE_SEC
+PAUSE_MEDIAN_MULT = 3.0
+STITCH_FRAME_WIDTH = 480
+STITCH_FPS = 10.0
+TASK_TRIM_SEC = 5.0
+DEFAULT_MOTIF = "Flower Motif"
+MOTIF_OPTIONS = ["Flower Motif"]
+QUALITY_FLAG_CUTOFFS = {
+    "ring_found_min_pct": 65.0,
+    "hand_found_min_pct": 40.0,
+    "mean_conf_min": 0.45,
+    "burst_max_count": 3,
+}
 ZERO_VIDEO_STORAGE = os.environ.get("INSIGHT_ZERO_VIDEO_STORAGE", "1") == "1"
 
 
@@ -58,7 +74,7 @@ def first_existing(paths):
 
 
 def ensure_dirs():
-    for d in (VIDEO_DIR, RESULTS_DIR, UPLOAD_DIR, MODELS_DIR, VALIDATION_DIR):
+    for d in (VIDEO_DIR, RESULTS_DIR, UPLOAD_DIR, MODELS_DIR, VALIDATION_DIR, PRIVATE_KEYS_DIR, WORKING_COPIES_DIR):
         d.mkdir(parents=True, exist_ok=True)
 
 

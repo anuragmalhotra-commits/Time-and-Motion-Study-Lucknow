@@ -151,21 +151,56 @@ def run_engines(
     if "adaptive_learner" in engine_ids:
         ordered_ids.append("adaptive_learner")
 
+    # Split engines into continuous-pass (e.g. stitch_pull) vs chunked engines
+    chunk_ids = [eid for eid in ordered_ids if getattr(ENGINES[eid], "supports_chunking", True)]
+    cont_ids = [eid for eid in ordered_ids if not getattr(ENGINES[eid], "supports_chunking", True)]
+
     per_engine_chunks = {eid: [] for eid in engine_ids}
     per_engine_errors = {}
     per_engine_secs = {eid: 0.0 for eid in engine_ids}
 
-    total_steps = n_chunks * max(1, len(ordered_ids))
+    total_steps = (n_chunks * len(chunk_ids)) + len(cont_ids)
+    total_steps = max(1, total_steps)
     step_idx = 0
 
+    for eid in cont_ids:
+        if cancel_event is not None and cancel_event.is_set():
+            clip.release()
+            raise InterruptedError("Analysis cancelled by user.")
+        eng = ENGINES[eid]
+        s = {**eng.default_settings(), **settings_by_engine.get(eid, {})}
+        cur_step = step_idx
+
+        def cont_prog(frac, text, base_step=cur_step, label=eng.label):
+            if cancel_event is not None and cancel_event.is_set():
+                raise InterruptedError("Analysis cancelled by user.")
+            if progress:
+                progress((base_step + frac) / total_steps, f"[{label}] {text}")
+
+        t0 = time.time()
+        try:
+            r = eng.run(clip, s, progress=cont_prog)
+            per_engine_chunks[eid].append((float(clip.start_sec), float(clip.end_sec), r))
+        except InterruptedError:
+            clip.release()
+            raise
+        except MemoryError as e:
+            per_engine_errors[eid] = (str(e), "")
+        except Exception as e:
+            per_engine_errors[eid] = (f"{type(e).__name__}: {e}", traceback.format_exc())
+        per_engine_secs[eid] += time.time() - t0
+        step_idx += 1
+
     for ci, (c0, c1) in enumerate(chunks):
+        if not chunk_ids:
+            break
         if cancel_event is not None and cancel_event.is_set():
             raise InterruptedError("Analysis cancelled by user.")
         sub_clip = clip if n_chunks == 1 else Clip(clip.path, c0, c1, clip.roi)
         shared_outcomes = {}
         sub_clip._shared_outcomes = shared_outcomes
 
-        for eid in ordered_ids:
+        for eid in chunk_ids:
             if cancel_event is not None and cancel_event.is_set():
                 sub_clip.release()
                 clip.release()
@@ -216,9 +251,13 @@ def run_engines(
                 out["trace"] = tr
         elif per_engine_chunks[eid]:
             stitched = _stitch_results(eid, per_engine_chunks[eid], float(clip.start_sec))
-            summary, pauses, fifths = compute_metrics(
-                stitched.cum_counts, stitched.active, stitched.fps, min_pause_sec, stitched.event_times
-            )
+            if getattr(stitched, "details", None) and stitched.details.get("custom_metrics"):
+                cm = stitched.details["custom_metrics"]
+                summary, pauses, fifths = cm["summary"], cm["pauses"], cm["fifths"]
+            else:
+                summary, pauses, fifths = compute_metrics(
+                    stitched.cum_counts, stitched.active, stitched.fps, min_pause_sec, stitched.event_times
+                )
             out.update(ok=True, result=stitched, summary=summary, pauses=pauses, fifths=fifths)
         else:
             out.update(ok=False, error="No output generated.")
@@ -241,7 +280,7 @@ def save_outcomes(outcomes, meta, info, clip, ratio, source, delete_source_video
     rows = []
     for o in outcomes:
         o["run_dir"] = str(run_dir)
-        storage.save_engine_output(run_dir, o)
+        storage.save_engine_output(run_dir, o, meta=meta)
         rows.append(storage.master_row(meta, info, clip, o, o["settings"], ratio, source))
     warn = storage.append_master(rows)
 

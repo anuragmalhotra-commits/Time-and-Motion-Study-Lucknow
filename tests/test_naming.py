@@ -23,6 +23,7 @@ def test_parse_filename_masks_aadhaar_and_keeps_distinct():
     assert m1["artisan_id"] != m2["artisan_id"]
     assert m1["condition"] == "Without glasses"
     assert m1["visit"] == "Visit 1"
+    assert m1["motif"] == "Flower Motif"
 
 
 def test_parse_filename_structured_masks_numeric_id():

@@ -9,6 +9,7 @@ on disk so the EXE loads and invokes the local CV library dynamically.
 """
 from __future__ import annotations
 
+import argparse
 import os
 import shutil
 import subprocess
@@ -63,6 +64,10 @@ def _stdlib_hidden_imports() -> list[str]:
 
 
 def main() -> int:
+    ap = argparse.ArgumentParser(description="Build slim windowed InSight_Engine.exe")
+    ap.add_argument("--standalone", action="store_true", help="Bundle OpenCV and SciPy into _runtime/ so no .venv is needed on a clean laptop.")
+    args, _ = ap.parse_known_args()
+
     venv_py = ROOT / ".venv" / "Scripts" / "python.exe"
     py_exe = str(venv_py if venv_py.exists() else sys.executable)
 
@@ -107,18 +112,24 @@ def main() -> int:
     for m in _stdlib_hidden_imports():
         cmd.extend(["--hidden-import", m])
 
-    # Keep all Web/Streamlit frameworks and heavy CV packages OUTSIDE the EXE
-    for ex in [
+    # Keep Web/Streamlit frameworks and heavy optional DL packages OUTSIDE the EXE
+    excludes = [
         "cv_library", "tmbench",
         "streamlit", "altair", "pyarrow", "uvicorn", "starlette", "tornado",
         "ultralytics", "ultralytics_thop",
         "torch", "torchvision", "torchaudio",
         "tensorflow", "tensorboard", "keras", "tf_keras",
-        "mediapipe", "cv2", "scipy",
         "timm", "einops",
         "huggingface_hub", "safetensors", "hf_xet",
         "h5py", "grpc", "yt_dlp",
-    ]:
+    ]
+    if not args.standalone:
+        excludes.extend(["mediapipe", "cv2", "scipy"])
+    else:
+        cmd.extend(["--hidden-import", "cv2", "--hidden-import", "scipy.signal", "--hidden-import", "scipy.ndimage", "--hidden-import", "scipy.optimize"])
+        excludes.append("mediapipe")
+
+    for ex in excludes:
         cmd.extend(["--exclude-module", ex])
 
     cmd.append(str(ROOT / "pure_engine_app.py"))

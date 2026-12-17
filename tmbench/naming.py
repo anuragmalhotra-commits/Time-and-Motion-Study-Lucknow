@@ -54,6 +54,8 @@ def parse_filename(stem: str, full_path: str | Path | None = None) -> dict:
                 out["motif"] = "A"
             elif q in ("b", "motifb"):
                 out["motif"] = "B"
+            elif q in ("feem", "flower", "flowermotif"):
+                out["motif"] = "Flower Motif"
 
     # 2. Field folder / hyphenated filename inference (check "without" BEFORE "with")
     if not out["condition"]:
@@ -87,5 +89,8 @@ def parse_filename(stem: str, full_path: str | Path | None = None) -> dict:
             out["artisan_id"] = masked_num[:40]
         else:
             out["artisan_id"] = "UNLABELLED"
+
+    if not out["motif"]:
+        out["motif"] = "Flower Motif"
 
     return out

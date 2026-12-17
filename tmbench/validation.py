@@ -148,6 +148,151 @@ def inter_rater(c1, c2):
 MANUAL_COLUMNS = ["clip_label", "video_file", "start_sec", "end_sec", "coder1_count", "coder2_count",
                   "artisan_id", "condition"]
 
+STITCH_THRESHOLDS = {
+    "stitch_recall_min": 0.97,
+    "stitch_precision_min": 0.97,
+    "timing_median_max_s": 0.30,
+    "icc_lower_min": 0.90,
+    "loa_max_pct": 7.0,
+    "flagged_pct_max": 15.0,
+    "inter_rater_icc_min": 0.90,
+}
+
 
 def manual_template():
     return pd.DataFrame([{c: ("" if c not in ("start_sec", "end_sec") else 0.0) for c in MANUAL_COLUMNS}]).iloc[0:0]
+
+
+def random_segment_draw(
+    sessions_df: pd.DataFrame,
+    n_segments: int = 64,
+    seed: int = 42,
+    strata_cols: tuple = ("code", "condition", "motif"),
+) -> pd.DataFrame:
+    """Stratified random draw of 1-minute validation segments across artisan x condition x motif."""
+    if not len(sessions_df):
+        return pd.DataFrame(columns=list(strata_cols) + ["minute", "start_sec", "end_sec"])
+
+    rng = np.random.default_rng(seed)
+    pool = []
+    for _, row in sessions_df.iterrows():
+        dur = float(row.get("completion_time_s") or row.get("duration_sec") or 0.0)
+        n_min = max(1, int(dur // 60))
+        for m in range(1, n_min + 1):
+            rec = {c: row.get(c, "") for c in strata_cols if c in sessions_df.columns}
+            rec["video_file"] = row.get("video_file", "")
+            rec["minute"] = m
+            rec["start_sec"] = float((m - 1) * 60)
+            rec["end_sec"] = float(min(dur, m * 60))
+            pool.append(rec)
+
+    pdf = pd.DataFrame(pool)
+    if len(pdf) <= n_segments:
+        return pdf.reset_index(drop=True)
+
+    avail_strata = [c for c in strata_cols if c in pdf.columns]
+    if not avail_strata:
+        idx = rng.choice(len(pdf), size=n_segments, replace=False)
+        return pdf.iloc[sorted(idx)].reset_index(drop=True)
+
+    groups = list(pdf.groupby(avail_strata, dropna=False))
+    per_g = max(1, n_segments // max(1, len(groups)))
+    chosen_idx = []
+    for _, g in groups:
+        take = min(len(g), per_g)
+        chosen_idx.extend(rng.choice(g.index.to_numpy(), size=take, replace=False).tolist())
+
+    if len(chosen_idx) < n_segments:
+        rem = [i for i in pdf.index if i not in set(chosen_idx)]
+        need = min(len(rem), n_segments - len(chosen_idx))
+        if need > 0:
+            chosen_idx.extend(rng.choice(rem, size=need, replace=False).tolist())
+    elif len(chosen_idx) > n_segments:
+        chosen_idx = rng.choice(chosen_idx, size=n_segments, replace=False).tolist()
+
+    return pdf.loc[sorted(chosen_idx)].reset_index(drop=True)
+
+
+def validate_stitch_study(
+    clip_records: list[dict],
+    tol_sec: float = 0.5,
+) -> dict:
+    """Computes full GRRAS-aligned validation metrics from per-clip tool & human stitch timestamps.
+
+    Each item in `clip_records` contains:
+      code, condition, tool_times (after review), human_times, optional pre_review_times,
+      optional coder1_count, coder2_count, optional flagged (bool).
+    """
+    from .eventmatch import match_events
+
+    if not clip_records:
+        return {"n_clips": 0, "verdict": "too few clips"}
+
+    total_found = total_missed = total_extra = 0
+    all_abs_errs = []
+    pre_found = pre_missed = pre_extra = 0
+    tool_counts, human_counts, conds = [], [], []
+    c1_list, c2_list = [], []
+    flagged_cnt = 0
+
+    for rec in clip_records:
+        m = match_events(rec.get("tool_times", []), rec.get("human_times", []), tol_sec=tol_sec)
+        total_found += m["found"]
+        total_missed += m["missed"]
+        total_extra += m["extra"]
+        all_abs_errs.extend([abs(e) for e in m["timing_errors_s"]])
+
+        if "pre_review_times" in rec:
+            mp = match_events(rec["pre_review_times"], rec.get("human_times", []), tol_sec=tol_sec)
+            pre_found += mp["found"]
+            pre_missed += mp["missed"]
+            pre_extra += mp["extra"]
+
+        tool_counts.append(len(rec.get("tool_times", [])))
+        human_counts.append(len(rec.get("human_times", [])))
+        conds.append(rec.get("condition", ""))
+        if rec.get("coder1_count") is not None and rec.get("coder2_count") is not None:
+            c1_list.append(float(rec["coder1_count"]))
+            c2_list.append(float(rec["coder2_count"]))
+        if rec.get("flagged"):
+            flagged_cnt += 1
+
+    recall = total_found / max(total_found + total_missed, 1)
+    precision = total_found / max(total_found + total_extra, 1)
+    med_timing = float(np.median(all_abs_errs)) if all_abs_errs else np.nan
+    ag = agreement(tool_counts, human_counts, conds)
+
+    out = {
+        "n_clips": len(clip_records),
+        "found": total_found,
+        "missed": total_missed,
+        "extra": total_extra,
+        "stitch_recall": round(recall, 4),
+        "stitch_precision": round(precision, 4),
+        "timing_median_abs_s": round(med_timing, 3) if not np.isnan(med_timing) else np.nan,
+        "flagged_pct": round(flagged_cnt / len(clip_records) * 100.0, 1),
+        "agreement": ag,
+    }
+    if pre_found + pre_missed > 0 or pre_extra > 0:
+        out["before_review_recall"] = round(pre_found / max(pre_found + pre_missed, 1), 4)
+        out["before_review_precision"] = round(pre_found / max(pre_found + pre_extra, 1), 4)
+    if len(c1_list) >= 3:
+        out["inter_rater"] = inter_rater(c1_list, c2_list)
+
+    # Check A7 pass criteria
+    reasons = []
+    if recall < STITCH_THRESHOLDS["stitch_recall_min"]:
+        reasons.append(f"Recall {recall:.3f} < {STITCH_THRESHOLDS['stitch_recall_min']}")
+    if precision < STITCH_THRESHOLDS["stitch_precision_min"]:
+        reasons.append(f"Precision {precision:.3f} < {STITCH_THRESHOLDS['stitch_precision_min']}")
+    if not np.isnan(med_timing) and med_timing > STITCH_THRESHOLDS["timing_median_max_s"]:
+        reasons.append(f"Median timing error {med_timing:.3f}s > {STITCH_THRESHOLDS['timing_median_max_s']}s")
+    icc_lo = ag.get("icc_ci_low", np.nan)
+    if not np.isnan(icc_lo) and icc_lo < STITCH_THRESHOLDS["icc_lower_min"]:
+        reasons.append(f"ICC lower bound {icc_lo:.2f} < {STITCH_THRESHOLDS['icc_lower_min']}")
+    if out["flagged_pct"] > STITCH_THRESHOLDS["flagged_pct_max"]:
+        reasons.append(f"Flagged minutes {out['flagged_pct']}% > {STITCH_THRESHOLDS['flagged_pct_max']}%")
+
+    out["meets_a7_targets"] = len(reasons) == 0 and len(clip_records) >= 10
+    out["target_gaps"] = reasons
+    return out

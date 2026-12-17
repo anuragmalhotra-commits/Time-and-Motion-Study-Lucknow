@@ -53,11 +53,10 @@ echo Downloading model files...
 echo.
 
 rem ---- 3. Self-test ---------------------------------------------------------------
-echo Running the self-test...
-"%VPY%" self_test.py
+echo Running the CV smoke test...
+"%VPY%" pure_engine_app.py --test-cv
 echo.
 echo [DONE] Start the desktop app with Run_Pure_Engine.bat (or build EXE via Build_EXE.bat)
-echo        For the browser dashboard, use Launch_App.bat
 echo.
 pause
 exit /b 0

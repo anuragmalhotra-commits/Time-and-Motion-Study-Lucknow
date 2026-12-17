@@ -1,133 +1,66 @@
 # InSight Time & Motion Bench
 
-**The/Nudge Institute · InSight × SIDBI chikankari pilot · version 2.1**
+**The/Nudge Institute · InSight × SIDBI Chikankari Productivity Study · `v3.0-stitch`**
 
-A local app for testing several video-counting engines side by side on chikankari
-footage, checking them against manual counts, and producing one results file for the
-glasses / no-glasses comparison. Nothing leaves the laptop: the app only accepts
-connections from the computer it runs on.
+Zero-upload Windows desktop application and local computer-vision pipeline for counting hand-embroidery (**`Flower Motif`**) stitch pulls, deriving active work vs. pauses, flagging low-confidence minutes for blinded human review, and producing hash-verified paired comparison outputs (`With glasses` vs. `Without glasses`).
 
-> Until an engine passes validation against manual counts, every number it gives is an
-> **indicator of hand movement**, not a verified stitch count.
+> For the full chronological history of how this tool evolved from Colab GPU scripts and Streamlit into the native `stitch_pull` desktop executable—including model choices, accuracy benchmarks, and architecture—see **[docs/PROJECT_EVOLUTION_AND_ARCHITECTURE.md](docs/PROJECT_EVOLUTION_AND_ARCHITECTURE.md)**.
 
 ---
-## 2. Everyday use
 
-- Put videos in the **`videos`** folder (subfolders are fine).
-  Name them `ArtisanID_Visit_Condition_Motif`, e.g. `LKO03_V1_G_A.mp4`
-  (`V1`/`V2`/`M3`; `G` = with glasses, `NG` = without; motif `A`/`B`). The batch page reads these.
-- Double-click **`Launch_App.bat`**; the app opens in the browser.
-- **Run_Batch.bat** analyses every video without the browser (good for overnight runs).
-- **Run_Self_Test.bat** checks the installation at any time.
+## 1. Quick Start (Desktop App & CLI)
 
-## 3. Pages
+- **Launch Desktop App**: Double-click **`Run_Pure_Engine.bat`** (or **`InSight_Engine.exe`** directly).
+- **Build Standalone EXE** *(bundles OpenCV, SciPy, NumPy, Pandas, MediaPipe, Matplotlib into `_runtime/`)*:
+  ```bat
+  .venv\Scripts\python.exe build_exe.py --standalone
+  ```
+- **Run Self-Test / Headless CLI**:
+  ```bat
+  .venv\Scripts\python.exe pure_engine_app.py --test-cv
+  .venv\Scripts\python.exe pure_engine_app.py --clip "Videos/..." --engines stitch_pull
+  .venv\Scripts\python.exe pure_engine_app.py --batch "Videos" --engines stitch_pull
+  ```
+- **Verify Manifest Hashes & Rebuild Aggregate Reports**:
+  ```bat
+  .venv\Scripts\python.exe -m tmbench.report
+  ```
 
-| Page | What it does |
+---
+
+## 2. Desktop App Tabs (`pure_engine_app.py`)
+
+| Tab | Purpose |
 |---|---|
-| Analyse a clip | Choose a video, a segment and an optional crop, enter session details, run one or more engines, compare them on one chart. Results are saved automatically. |
-| Batch | Run engines on many videos; session details are read from file names and can be corrected first. Already-analysed videos are skipped. |
-| Validate against manual counts | Enter manual counts for sample clips (two coders); the app runs the engines on exactly those clips and reports ICC, error, Bland–Altman limits and whether error differs between conditions, with a verdict against the proposed thresholds. |
-| Results | All results, filters, download, and an exploratory within-artisan glasses comparison. |
-| Engines & set-up | Engine status and descriptions; import results from other models (e.g. ESCounts). |
+| **Intake & Run** | Select video, adjust start/end timestamps (`M:SS`) or crop ROI, confirm log-sheet fields (`Condition`, `Visit`, single study motif **`Flower Motif`**), tune `stitch_pull` sliders/spinboxes, and run with live cumulative stitch chart & quality traffic light. |
+| **Review Minutes** | Blinded minute-by-minute verification (`code` only, condition hidden) with video scrubber, event timeline, and `A` (add), `D` (delete), `U` (unusable), `N` (next flagged) keyboard shortcuts logged to `review_log.csv`. |
+| **Batch** | Scan a field folder, review/edit inferred session metadata (`Artisan ID` masked to last 4 digits), and run folder-wide analysis with identical-setting skip detection. |
+| **Results** | Search/filter `results/master_results.csv`, inspect saved run folders, or export a safe copy to Excel. |
+| **Validation** | Generate validation templates, draw 64 stratified 1-minute segments, run event/count agreement checks against A7 targets (`[NOT VALIDATED]` badge remains until locked validation passes), and rebuild hash-verified study reports. |
+| **Settings** | Pin study engine (`stitch_pull`), pause floor (`4.0 s` paired with `> 3× median` rule), end-trim (`5.0 s`), and persistent `stitch_pull` defaults (`results/study_settings.json`). |
+| **Setup Check** | Inspect available engines/dependencies and run the synthetic `--test-cv` smoke test. |
 
-## 4. Engines
+---
 
-| Engine | Type | Notes |
-|---|---|---|
-| **RepNet (PyTorch)** | Trained model (Google, CVPR 2020) | Main candidate. Trained on general videos, not embroidery. Tries several strides; fix one stride for the study. Slowest on a laptop CPU (about one minute per minute of video per stride setting). |
-| **TransRAC (official model)** | Trained model (CVPR 2022) | The published model, run without its outdated mmcv/mmaction libraries (its own code, unchanged otherwise). Trained on exercise videos. Each window (20 s by default) becomes 64 frames; shorten it for fast cycles. Slow on CPU (about 2 s per second of video) – use the Colab notebook for whole sessions. Needs the manual checkpoint download. |
-| **Hand-landmark cycles (MediaPipe)** | Hand detector + rules | Follows one fingertip; counts only where the hand is seen; reports how much of the clip could be analysed. |
-| **Optical-flow direction cycles** | Heuristic (new) | Uses the *direction* of movement, so it does not half- or double-count like the old method. Crop to the working hand. Fast. |
-| **Motion-energy autocorrelation** | Heuristic (previous app) | Kept for comparison only. Correct only for cycles of about 0.8–1.6 s. |
-| **RepNet (TensorFlow, previous set-up)** | Trained model | Runs your existing `batch_repnet.py` + checkpoint, to confirm the PyTorch version matches. Needs TensorFlow; untested by the developer. |
-| **External results** | Any | Counts from other models run elsewhere (see §6). |
+## 3. Primary Engine & Outputs
 
-Self-test results on synthetic moving shapes (40 s, 5 s pause), as a software check only:
-optical flow within 3% at 0.5, 0.7 and 1.5 cycles/s; motion energy +69%, −15% and −46%.
-The hand engine was checked with real hand photographs moved at 0.5, 0.7 and 1.5 cycles/s
-(within 3%). RepNet and TransRAC could only be checked for correct running: their trained weights could not be
-downloaded in the development environment (TransRAC's Video Swin backbone loaded fully: 183 of 183 weights).
-Run the self-test after set-up to see their results.
+- **Primary Study Engine (`stitch_pull`)**: Continuous `10 fps / 480 px` tracker ([tmbench/tracking.py](tmbench/tracking.py)) + multi-signal pull detector ([tmbench/engines/stitch_pull.py](tmbench/engines/stitch_pull.py)) fusing hoop tilt dip, fingertip radial distance, and sign-aligned 1D hand motion path, with clamped-hoop (`adda`) and no-hand fallbacks.
+- **Optional / Legacy Comparators** *(under Advanced toggle)*: `optical_flow`, `hand_landmarks`, `yolo11_pose`, `adaptive_learner`, `repnet_torch`, `transrac`, `motion_energy`, `repnet_tf_legacy`.
+- **Per-Run Artifacts (`results/runs/<run>/`)**: `stitch_events.csv`, `minutes.csv`, `pauses.csv`, `tracking.csv`, `review_log.csv`, `run_manifest.json` (SHA-256 hashes of inputs, settings, and outputs), plus aggregate rows in `results/master_results.csv`.
 
-## 5. Recommended workflow for the pilot
+---
 
-1. **Bench test** (before fieldwork): record practice clips, run all engines, adjust the crop and recording set-up.
-2. **Manual counts**: code a sample of one-minute clips in BORIS with two coders, blind to condition.
-3. **Validate**: enter the counts on the Validate page; keep only engines marked *meets thresholds*
-   (or *descriptive only* for supporting indicators). Fix their settings (e.g. RepNet stride) and do not change them afterwards.
-4. **Analyse** all sessions with the chosen engines (Batch page or Run_Batch.bat).
-5. Use `results/master_results.csv` for the crossover analysis, alongside observer-timed completion and quality scores.
+## 4. Colab GPU Runs (Optional Heavy Models)
 
-## 6. GPU runs, other computers and external models
+`TimeMotion_Bench_Colab_GPU.ipynb` runs `transrac` and `repnet_torch` on a Colab T4 GPU using Google Drive (`setup_models.py`, `batch.py`, `run_clips.py`, `self_test.py`) and produces `master_results.csv` files compatible with local merges.
 
-**Colab GPU.** `TimeMotion_Bench_Colab_GPU.ipynb` runs the same code on a free Colab GPU (useful for TransRAC
-and RepNet on whole sessions). Bring its `master_results.csv` back with *Results → Add results from another
-computer or Colab*; on the Validate page, choose them under *Also compare saved results*.
+---
 
-**Command line.** `batch.py` (whole videos) and `run_clips.py` (a list of clips, e.g. the validation template)
-accept engine settings, for example:
+## 5. Development & Verification
 
-```
-.venv\Scripts\python.exe run_clips.py --clips manual_counts.csv --engines transrac,repnet_torch --setting transrac.window_sec=10 --setting repnet_torch.strides=2
+```bat
+.venv\Scripts\python.exe -m pytest -v
+.venv\Scripts\ruff.exe check tmbench tests cv_library.py pure_engine_app.py build_exe.py
 ```
 
-**Other models (e.g. ESCounts).** Run them elsewhere and import a CSV on the *Engines & set-up* page:
-
-```
-video_file,start_sec,end_sec,count[,artisan_id,visit,motif,condition,method]
-LKO03_V1_G_A.mp4,60,120,41.5,LKO03,Visit 1,A,With glasses,ESCounts zero-shot
-```
-
-## 7. Outputs
-
-- `results/master_results.csv` — one row per engine per analysis: session details, video
-  fingerprint, segment, crop, engine, exact settings, method actually used, warnings, and the indicators
-  (cycles, overall and active pace, active %, median cycle time, cycle-time variability, pauses, pace change across the task).
-- `results/runs/<date_time_artisan_...>/` — per-engine frame-level data, pauses, pace by fifth, cycle events.
-- `results/validation/` — each validation run.
-
-If `master_results.csv` is open in Excel, new rows go to a `PENDING` file; use *Merge pending files* on the Results page.
-
-## 8. Privacy
-
-- The app listens only on `localhost`; do not share it with a public link while artisan videos are on the laptop.
-- Uploaded copies are deleted after 24 hours; prefer copying videos into the `videos` folder.
-- Use pseudonymous artisan IDs.
-
-## 9. Changing folders
-
-Set environment variables before launching: `INSIGHT_VIDEO_DIR`, `INSIGHT_RESULTS_DIR`,
-`INSIGHT_MODELS_DIR`, `INSIGHT_MAX_FRAME_GB` (memory limit, default 2.5).
-
-## 10. Third-party components
-
-Downloaded during set-up, not bundled: TransRAC code (Apache 2.0) and Video Swin weights
-(Apache 2.0); the TransRAC checkpoint (from its authors; check its terms); MediaPipe and its hand model (Google, Apache 2.0);
-RepNet weights converted from Google's RepNet checkpoint (Apache 2.0) by the
-`materight/RepNet-pytorch` port — that repository has no licence file, so it is used here for
-internal research only; check with its author before redistributing. Also used: Streamlit, OpenCV,
-PyTorch, timm, einops, SciPy, pandas, Altair (all permissive licences).
-
-## 11. Adding an engine
-
-Create a class in `tmbench/engines/` that subclasses `Engine` (see `base.py`), returns an
-`EngineResult` (cumulative count and active flag per frame), and add it to `ENGINES` in
-`tmbench/engines/__init__.py`. All metrics, saving, comparison and validation then work automatically.
-
-## 12. Working in VS Code
-
-Open the project folder in VS Code (*File → Open Folder*) and accept the recommended extensions
-(Python, Python Debugger, Pylance, Jupyter, Rainbow CSV, Ruff). After `Setup_Environment.bat` has created
-`.venv`, VS Code uses it automatically (check the interpreter shown in the bottom bar).
-
-- **Run and Debug** (Ctrl+Shift+D): *App (Streamlit)* starts the app with breakpoints working;
-  also *Batch analysis*, *Run validation clips*, *Self-test*, *Download model files*, *Current Python file*.
-  Engines are picked from a list when you start a run.
-- **Tasks** (Ctrl+Shift+P → *Run Task*): set-up, launch app (also Ctrl+Shift+B), self-test, batch,
-  validation clips, and a quick error check of all code.
-- **`.env`**: optional folder settings for VS Code runs (remove the `#` to use a line).
-- **`.gitignore`** keeps videos, results, models and `.env` out of any Git repository, so artisan
-  footage is never committed by mistake.
-- **`ruff.toml`**: code-style checks (the code currently passes them all).
-
-In the debug configuration the app reloads when you save a file; the normal launcher does not.
+*Note: Raw field videos (`Videos/`), local working copies (`_working_copies/`), artisan code mappings (`private_keys/`), heavy pretrained weights, and legacy archives (`results_legacy_archive/`) are excluded via `.gitignore`.*

@@ -17,7 +17,7 @@ if exist "C:\repnetvenv\Scripts\python.exe" (
     set "VPY=python"
 )
 
-"%VPY%" build_exe.py
+"%VPY%" build_exe.py --standalone
 if errorlevel 1 (
     echo.
     echo [ERROR] Build failed. Check the messages above.
